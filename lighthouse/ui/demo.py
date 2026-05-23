@@ -42,8 +42,14 @@ _CLAIMS = {"claims": [
      "attach_to": "pt_growth"},
 ]}
 
+_BLUEPRINT = {"deck_type": "investment memo", "sections": [
+    {"title": "Market Size & Growth", "purpose": "size the EV opportunity and its trajectory"},
+    {"title": "Risks", "purpose": "supply-chain and demand risks"},
+]}
+
 _SCRIPT = [
     {"queries": ["global EV market size and growth"]},  # seed (complete_json)
+    _BLUEPRINT,                                          # blueprint (complete_tool)
     _PLANNER,                                            # planner (complete_tool)
     {"queries": ["EV unit sales 2024 and 2030 forecast"]},  # needs (complete_json)
     _CLAIMS,                                             # claims (complete_tool)

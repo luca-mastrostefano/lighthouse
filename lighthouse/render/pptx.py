@@ -59,8 +59,14 @@ def _payload(ir: DeckIR) -> dict:
     slides = []
     for s in specs:
         chart, cards = _chart_and_cards(s.figures)
+        sources = []  # provenance footnote: the sources behind this slide's figures
+        for f in s.figures:
+            ref = ir.claim(f.claim_id).source_ref
+            if ref and ref.source_id:
+                sources.append(ref.source_id)
         slides.append({"slide": s.slide, "title": s.title, "bullets": s.bullets,
-                       "chart": chart, "cards": cards})
+                       "chart": chart, "cards": cards,
+                       "sources": list(dict.fromkeys(sources))[:3]})
     return {"title": ir.title, "slides": slides}
 
 

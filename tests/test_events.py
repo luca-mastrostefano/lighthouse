@@ -5,7 +5,7 @@ from lighthouse.derive import finance_steps
 from lighthouse.ir import DeckIR
 from tests.fixtures.fake_llm import FakeLLM
 from tests.fixtures.fake_research import FakeResearchProvider
-from tests.test_derive import CLAIMS_OUT, NEEDS_QUERIES, PLANNER_OUT, SEED_QUERIES
+from tests.test_derive import BLUEPRINT_OUT, CLAIMS_OUT, NEEDS_QUERIES, PLANNER_OUT, SEED_QUERIES
 from tests.test_research import PLANNER_OUT as MARKET_PLANNER  # noqa: F401  (kept for parity)
 
 
@@ -14,7 +14,7 @@ def test_run_emits_structured_events_with_ir_snapshots():
 
     events: list[dict] = []
     writer = {"headline": "Sharper takeaway", "bullets": ["Point A.", "Point B."], "figure_claim_ids": []}
-    fake = FakeLLM([SEED_QUERIES, PLANNER_OUT, NEEDS_QUERIES, CLAIMS_OUT, writer, writer])  # +1 writer/slide
+    fake = FakeLLM([SEED_QUERIES, BLUEPRINT_OUT, PLANNER_OUT, NEEDS_QUERIES, CLAIMS_OUT, writer, writer])
     provider = FakeResearchProvider([Document(source_id="web1", kind="live_data",
                                               content="EV market EUR 5,000,000,000.", url="http://x")])
     steps = finance_steps(fake, provider, brief="Assess AcmeCo.",

@@ -112,6 +112,13 @@ for (const s of data.slides) {
       y += cardH + gap;
     }
   }
+
+  if (s.sources && s.sources.length) {  // provenance footnote, bottom-left (slide number is bottom-right)
+    slide.addText(`Source: ${s.sources.join(", ")}`, {
+      x: M, y: 7.05, w: PAGE_W - 2 * M - 0.6, h: 0.3, fontSize: 9, italic: true,
+      color: T.muted, fontFace: T.font, valign: "bottom", margin: 0,
+    });
+  }
 }
 
 await pres.writeFile({ fileName: outPath });

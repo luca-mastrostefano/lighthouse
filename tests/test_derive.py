@@ -11,6 +11,11 @@ from tests.fixtures.fake_research import FakeResearchProvider
 SEED_QUERIES = {"queries": ["AcmeCo market overview"]}
 NEEDS_QUERIES = {"queries": ["AcmeCo revenue FY2024"]}
 
+BLUEPRINT_OUT = {"deck_type": "investment memo", "sections": [
+    {"title": "Financial Performance", "purpose": "revenue and growth"},
+    {"title": "Risks", "purpose": "key downside risks"},
+]}
+
 PLANNER_OUT = {
     "nodes": [
         {"id": "thesis", "kind": "thesis", "text": "AcmeCo is on a durable growth trajectory.", "slide": 1},
@@ -52,11 +57,11 @@ def _writer(headline, *figure_ids):
 
 
 def test_generated_deck_runs_process_to_clean_completion():
-    # call order: seed, planner, needs, claims, then one slide writer per slide (5)
+    # call order: seed, blueprint, planner, needs, claims, then one slide writer per slide (5)
     writers = [_writer("Durable growth"), _writer("Financial performance"),
                _writer("Revenue is compounding", "rev_fy24", "rev_fy23", "rev_growth_fy24"),
                _writer("Key risks"), _writer("Recommendation")]
-    fake = FakeLLM([SEED_QUERIES, PLANNER_OUT, NEEDS_QUERIES, CLAIMS_OUT, *writers])
+    fake = FakeLLM([SEED_QUERIES, BLUEPRINT_OUT, PLANNER_OUT, NEEDS_QUERIES, CLAIMS_OUT, *writers])
     provider = FakeResearchProvider()  # no extra docs; claims ground in user data
     steps = finance_steps(fake, provider, brief="Assess AcmeCo for investment.",
                           data="FY23 EUR 120M, FY24 EUR 128M", n_slides=5)
@@ -65,7 +70,7 @@ def test_generated_deck_runs_process_to_clean_completion():
 
     assert res.status == "completed"
     assert hard_count(run_all(res.ir)) == 0
-    assert len(fake.calls) == 9  # seed, planner, needs, claims, + 5 slide writers
+    assert len(fake.calls) == 10  # seed, blueprint, planner, needs, claims, + 5 slide writers
     assert provider.queries  # research steps actually ran
     # the writer fleshed each slide out: a real headline + connected bullets, figures kept
     rev = res.ir.node("pt_revenue")

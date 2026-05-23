@@ -55,6 +55,24 @@ Conventions (follow exactly):
     (0.0667 for 6.67%), and OMIT source_ref. Never cite a formula as a source.
   - "attach_to" is the node id the claim supports."""
 
+BLUEPRINT_SYSTEM = """You are a managing director scoping an investment deck. From the brief
+(and research), decide the deck's TYPE -- e.g. investment memo, market scan, due diligence,
+strategic review -- and propose its section ARCHITECTURE: an ordered list of sections, each
+with a one-line purpose, forming a coherent finance narrative tailored to THIS brief (not a
+generic template). Aim for about {n} sections to fit a ~{n_slides}-slide deck. Always include
+a Risks section, and end with a recommendation/conclusion appropriate to the deck type.
+Return ONLY JSON: {{"deck_type": "...", "sections": [{{"title": "...", "purpose": "..."}}]}}."""
+
+BLUEPRINT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "deck_type": {"type": "string"},
+        "sections": {"type": "array", "items": {"type": "object", "properties": {
+            "title": {"type": "string"}, "purpose": {"type": "string"}}, "required": ["title"]}},
+    },
+    "required": ["deck_type", "sections"],
+}
+
 WRITER_SYSTEM = """You are writing ONE slide of an investment deck. You are given the slide's
 current skeleton point(s), the deck thesis, the grounded figures available for this slide, and
 research context. Turn the skeleton into a finished slide:
@@ -157,13 +175,39 @@ def needs_research_step(provider: ResearchProvider, llm: LLMClient, index: Sourc
     return step
 
 
-def planner_step(llm: LLMClient, brief: str, index: SourceIndex, n_slides: int = 8):
+def blueprint_step(llm: LLMClient, brief: str, index: SourceIndex, n_slides: int,
+                   blueprint: dict, observer=None):
+    """Propose the deck's overall architecture from the brief before drafting it: classify the
+    deck type and lay out a brief-tailored section arc. Stored (shared with the planner) and
+    emitted so the UI can show the proposed structure."""
+    def step(ir: DeckIR) -> DeckIR:
+        research = index.corpus()
+        base = f"BRIEF:\n{brief}" + (f"\n\nRESEARCH:\n{research}" if research else "")
+        n_sec = max(3, min(8, round(n_slides / 3)))  # ~3 slides per section
+        out = llm.complete_tool(BLUEPRINT_SYSTEM.format(n=n_sec, n_slides=n_slides), base, BLUEPRINT_SCHEMA)
+        blueprint["deck_type"] = out.get("deck_type", "")
+        blueprint["sections"] = [s for s in out.get("sections", []) if isinstance(s, dict)]
+        if observer is not None:
+            observer({"type": "blueprint", "phase": "structure",
+                      "deck_type": blueprint["deck_type"], "sections": blueprint["sections"]})
+        return ir
+
+    return step
+
+
+def planner_step(llm: LLMClient, brief: str, index: SourceIndex, n_slides: int = 8,
+                 blueprint: dict | None = None):
     def step(ir: DeckIR) -> DeckIR:
         research = index.corpus()
         base = f"BRIEF:\n{brief}\n\nRESEARCH:\n{research}" if research else f"BRIEF:\n{brief}"
+        arch = ""
+        if blueprint and blueprint.get("sections"):  # follow the proposed architecture
+            lines = "\n".join(f"- {s.get('title')}: {s.get('purpose', '')}" for s in blueprint["sections"])
+            arch = (f"\n\nPROPOSED ARCHITECTURE ({blueprint.get('deck_type', 'deck')}) — build the "
+                    f"outline to follow this section structure:\n{lines}")
         user = (f"{base}\n\nThe deck should be about {n_slides} slides — scale the number of "
                 f"sections and supporting points to fill that, and set each node's \"slide\" to "
-                f"a number from 1 to {n_slides}.")
+                f"a number from 1 to {n_slides}.{arch}")
         out = llm.complete_tool(PLANNER_SYSTEM, user, PLANNER_SCHEMA, max_tokens=8192)  # scales with slides
         ir.nodes += [ArgumentNode(**n) for n in out.get("nodes", []) if isinstance(n, dict)]
         ir.edges += [Edge(**e) for e in out.get("edges", []) if isinstance(e, dict)]
@@ -283,9 +327,11 @@ def finance_steps(llm: LLMClient, provider: ResearchProvider, brief: str, data: 
     writer_llm = writer_llm or llm
     index = SourceIndex()
     index.add_user_data(data)
+    blueprint: dict = {}  # the proposed architecture, shared from blueprint_step to planner_step
     return {
         "intake": [seed_research_step(provider, research_llm, brief, index, k=seed_queries, observer=observer)],
-        "structure": [planner_step(planner_llm, brief, index, n_slides)],
+        "structure": [blueprint_step(planner_llm, brief, index, n_slides, blueprint, observer=observer),
+                      planner_step(planner_llm, brief, index, n_slides, blueprint)],
         "expand": [needs_research_step(provider, research_llm, index, k=needs_queries, observer=observer),
                    claims_step(claims_llm, index)],
         # one writer per slide -> each closes (and is gated as) a real, detailed slide

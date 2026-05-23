@@ -9,6 +9,7 @@ from __future__ import annotations
 from lighthouse.ir import DeckIR
 from lighthouse.verify.base import Constraint, Violation
 from lighthouse.verify.consistency import CrossSlideConsistency
+from lighthouse.verify.density import SlideDensity
 from lighthouse.verify.faithfulness import SourceFaithfulness
 from lighthouse.verify.grounding import AssumptionsFlagged, Grounding
 from lighthouse.verify.numeric import NumericConsistency
@@ -29,6 +30,7 @@ def default_constraints() -> list[Constraint]:
         RequiredStructure(),
         PromisePayoff(),
         OrphanSlides(),
+        SlideDensity(),  # advisory: keep a slide to a few short bullets so it doesn't overflow
     ]
 
 

@@ -24,6 +24,14 @@ def test_same_unit_figures_become_a_chart_and_others_stay_cards():
     assert any("%" in c["display"] for c in charted[0]["cards"])  # the ratio figure stays a card
 
 
+def test_payload_carries_source_footnotes():
+    from lighthouse.render.pptx import _payload
+
+    payload = _payload(build_gold_deck())  # revenue figures cite fy23/fy24 sources
+    assert all(isinstance(s["sources"], list) for s in payload["slides"])
+    assert any(s["sources"] for s in payload["slides"])  # at least one slide cites a source
+
+
 def test_renders_a_nonempty_pptx(tmp_path):
     deck = build_gold_deck()
     out = render_pptx(deck, str(tmp_path / "deck.pptx"))

@@ -351,6 +351,7 @@ function closeModal(){ $("modal").style.display = "none"; progressOpen = false; 
 
 // per-step progress: critic convergence for the phase (+ judge score for finalize, research for intake/expand)
 let judgeSeries = [];
+let blueprint = null;  // proposed deck architecture (deck_type + sections), shown in the structure step
 let researchByPhase = {};   // phase -> {queries, docs}
 function _bumpResearch(phase, q, d){
   const r = researchByPhase[phase] = researchByPhase[phase] || {queries:0, docs:0};
@@ -370,6 +371,11 @@ function showStepProgress(phase){
   const hasJudge = phase === "finalize" && judgeSeries.length > 0;
   const r = researchByPhase[phase];
   let html = `<h3>${esc(phase)} progress</h3>`;
+  if(phase==="structure" && blueprint){  // the proposed deck architecture, before drafting
+    const secs = (blueprint.sections||[]).map((s,i)=>
+      `<div style="margin:4px 0"><b>${i+1}. ${esc(s.title||"")}</b>${s.purpose?` — <span class="muted">${esc(s.purpose)}</span>`:""}</div>`).join("");
+    html += `<p class="muted">Proposed architecture — <b>${esc(blueprint.deck_type||"deck")}</b>, derived from the brief. The planner builds the outline to follow this.</p>${secs}<hr style="border-color:var(--rule);margin:12px 0">`;
+  }
   if(r){  // intake & expand do web research; show what was gathered
     html += `<p class="muted">Research: ${r.queries} quer${r.queries===1?"y":"ies"} → ${r.docs} document(s) gathered.</p>`;
   }
@@ -399,7 +405,7 @@ function showStepProgress(phase){
     html += `<p class="muted">Critic findings at each checkpoint (bars labelled <b>phase·attempt</b>) — open by level vs. addressed.</p>
       <div class="pchart">${_stepBars(series)}</div>${legend}`;
   }
-  if(!r && !hasCritic && !hasJudge) html += '<p class="muted">No progress recorded for this step yet.</p>';
+  if(!r && !hasCritic && !hasJudge && !(phase==="structure"&&blueprint)) html += '<p class="muted">No progress recorded for this step yet.</p>';
   setModalBody(html);
 }
 
@@ -560,7 +566,7 @@ function onEvent(e){
   if(e.type==="run_started"){
     phaseState={}; runStatus="running"; research=[]; network=null; critiques=new Map(); lastIR=null;
     gateState={phase:"",checks:[],violations:[],scope:{}}; checkPhases={}; progressSeries=[]; judgeSeries=[];
-    researchByPhase={};
+    researchByPhase={}; blueprint=null;
     history=[]; following=true; viewIndex=0; $("seek").max=0; $("seek").value=0;
     $("scrub-label").textContent=""; $("changes").textContent="";
     $("graph").innerHTML=""; $("log").innerHTML=""; $("download").style.display="none"; $("alert-bar").style.display="none";
@@ -619,6 +625,7 @@ function onEvent(e){
     if(e.status==="completed") for(const p of PHASES) if(phaseState[p]!=="escalated") phaseState[p]="passed";
     runStatus = e.status; renderPhases();
   }
+  if(e.type==="blueprint"){ blueprint=e; if(liveStep==="structure") showStepProgress("structure"); }
   if(e.type==="polish"){ judgeSeries.push({score:e.judge||0, kept:e.kept, reason:e.reason||""});
     if(liveStep==="finalize") showStepProgress("finalize"); }
   if(e.type==="rendered"){ const a=$("download"); a.href="/deck/"+e.filename; a.style.display="inline-block"; }
@@ -703,6 +710,7 @@ const EVENT_INFO = {
   research_start: "<h3>research start</h3><p>The agent planned a batch of web-search queries for this phase.</p>",
   research_query: "<h3>research query</h3><p>The agent is running one web search to gather facts.</p>",
   research: "<h3>research</h3><p>A query returned documents; they're stored in the Source Index (with provenance) for grounding claims.</p>",
+  blueprint: "<h3>blueprint</h3><p>The proposed deck architecture — the deck type and its section arc, derived from the brief — which the planner then builds the outline to follow. See it under the structure step's “progress”.</p>",
   delta: "<h3>delta</h3><p>A generation step changed the deck (e.g. drafted structure or extracted claims); the scoped gate re-checked it immediately.</p>",
   checkpoint: "<h3>checkpoint</h3><p>A phase checkpoint ran the formal gate + critic. Hard violations become blockers routed to the reviser.</p>",
   fix: "<h3>fix</h3><p>The reviser attempted a repair to clear the checkpoint's blocking violations.</p>",
