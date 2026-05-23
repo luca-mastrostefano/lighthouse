@@ -10,6 +10,7 @@ draft (enrich), so the deck is composed from, and enriched with, real context.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
 from lighthouse.ir import ArgumentNode, Claim, DeckIR, Edge, SourceRef
@@ -81,10 +82,20 @@ def _run_queries(provider: ResearchProvider, llm: LLMClient, system: str, prompt
     queries = queries[:k] if isinstance(queries, list) else []
     if observer is not None:
         observer({"type": "research_start", "phase": phase, "queries": queries})
-    for query in queries:  # emit per query so the UI shows live progress, not a silent gap
-        if observer is not None:
+        for query in queries:  # show what's being searched up front; results stream in below
             observer({"type": "research_query", "phase": phase, "query": query})
-        docs = provider.search(query)
+    if not queries:
+        return
+
+    def _search(query: str):  # network-bound; best-effort so one failure doesn't sink the batch
+        try:
+            return provider.search(query)
+        except Exception:
+            return []
+
+    with ThreadPoolExecutor(max_workers=len(queries)) as ex:  # queries are independent -> run concurrently
+        results = list(ex.map(_search, queries))  # order preserved
+    for query, docs in zip(queries, results):  # add to the index and emit on the main thread
         for doc in docs:
             index.add(doc)
         if observer is not None:
