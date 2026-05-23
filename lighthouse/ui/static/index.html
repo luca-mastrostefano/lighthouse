@@ -158,19 +158,19 @@
       <select id="model">
         <option value="claude-opus-4-7">Opus 4.7 — best</option>
         <option value="claude-sonnet-4-6">Sonnet 4.6 — balanced</option>
-        <option value="claude-haiku-4-5-20251001">Haiku 4.5 — cheapest</option>
+        <option value="claude-haiku-4-5-20251001" selected>Haiku 4.5 — cheapest</option>
       </select></label>
     <div class="desc">Default model for every step unless overridden below.</div></div>
   <div class="setting"><label><input id="demo" type="checkbox" checked /> Demo (offline)</label>
     <div class="desc">Replay a scripted run with no API calls — no key, no cost.</div></div>
   <div class="setting"><label><input id="noresearch" type="checkbox" /> No research</label>
     <div class="desc">Skip web search; ground claims only in the data you provide.</div></div>
-  <div class="setting"><label>Slides <input id="slides" type="number" value="4" min="2" max="30" /></label>
+  <div class="setting"><label>Slides <input id="slides" type="number" value="20" min="2" max="30" /></label>
     <div class="desc">Total slide count, including the cover (so the deck plans this many minus one content slides).</div></div>
 
   <div class="sub">Research breadth</div>
   <div class="desc" style="margin:-4px 0 10px">Total web searches ≈ (seed + needs) × searches/query — the main driver of cost and time.</div>
-  <div class="setting"><label>Seed queries <input id="seedq" type="number" value="3" min="0" max="10" /></label>
+  <div class="setting"><label>Seed queries <input id="seedq" type="number" value="4" min="0" max="10" /></label>
     <div class="desc">Research, before the deck is composed: the agent writes this many topic queries and searches them; the results are the context the deck is composed from. Higher = better-informed deck. 0 = no topic research, compose from your brief alone.</div></div>
   <div class="setting"><label>Needs queries <input id="needsq" type="number" value="5" min="0" max="10" /></label>
     <div class="desc">Enrich, after the deck is composed: this many queries are searched against the draft to gather facts that strengthen or better ground it. Higher = more evidence, fewer ungrounded gaps.</div></div>
@@ -179,11 +179,11 @@
   <div class="desc" id="search-estimate" style="color:var(--accent); font-weight:600"></div>
 
   <div class="sub">Critique</div>
-  <div class="setting"><label>New findings / pass <input id="critic_new" type="number" value="2" min="0" max="6" /></label>
+  <div class="setting"><label>New findings / pass <input id="critic_new" type="number" value="3" min="0" max="6" /></label>
     <div class="desc">The first review is always comprehensive. On each follow-up repair pass, this caps how many genuinely new issues the critic may add. Lower = converges faster / completes sooner; higher = keeps surfacing more but may not converge (and can escalate). 0 = only re-check existing findings.</div></div>
-  <div class="setting"><label>Repair attempts / checkpoint <input id="max_fix" type="number" value="8" min="1" max="20" /></label>
+  <div class="setting"><label>Repair attempts / checkpoint <input id="max_fix" type="number" value="10" min="1" max="20" /></label>
     <div class="desc">How many times the reviser may try to clear a checkpoint's blockers before the phase escalates. More attempts = more chances to converge (slower, costlier); fewer = it gives up sooner.</div></div>
-  <div class="setting"><label><input id="auto_continue" type="checkbox" /> Run unattended (auto-continue past escalations)</label>
+  <div class="setting"><label><input id="auto_continue" type="checkbox" checked /> Run unattended (auto-continue past escalations)</label>
     <div class="desc">Normally, when a checkpoint can't clear its blockers within the repair attempts, the run pauses for your decision. With this on it never pauses — it accepts the unresolved findings as advisory and proceeds, so the run finishes without human intervention (it may ship a deck with unresolved critic or gate notes).</div></div>
 
   <div class="sub">Model per step (“main” = the model above)</div>
