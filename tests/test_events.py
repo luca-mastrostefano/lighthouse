@@ -13,7 +13,8 @@ def test_run_emits_structured_events_with_ir_snapshots():
     from lighthouse.research import Document
 
     events: list[dict] = []
-    fake = FakeLLM([SEED_QUERIES, PLANNER_OUT, NEEDS_QUERIES, CLAIMS_OUT])
+    writer = {"headline": "Sharper takeaway", "bullets": ["Point A.", "Point B."], "figure_claim_ids": []}
+    fake = FakeLLM([SEED_QUERIES, PLANNER_OUT, NEEDS_QUERIES, CLAIMS_OUT, writer, writer])  # +1 writer/slide
     provider = FakeResearchProvider([Document(source_id="web1", kind="live_data",
                                               content="EV market EUR 5,000,000,000.", url="http://x")])
     steps = finance_steps(fake, provider, brief="Assess AcmeCo.",

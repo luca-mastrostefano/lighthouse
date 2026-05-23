@@ -39,8 +39,13 @@
   .panel h2 { font-size:11px; text-transform:uppercase; letter-spacing:.7px; color:var(--mut); margin:0;
               padding:8px 10px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:8px; }
   .panel .body { padding:8px 10px; }
+  .collapsible h2 { cursor:pointer; }
+  .collapsible .caret { font-size:9px; color:var(--mut); display:inline-block; transition:transform .15s; }
+  .panel.collapsed .caret { transform:rotate(-90deg); }
+  .panel.collapsed .body { display:none; }
   #phases .ph { display:flex; align-items:center; gap:8px; padding:5px 10px; }
-  .ph .tag { margin-left:auto; font-size:10px; font-weight:700; color:var(--accent); }
+  .ph .phn { flex:1; }
+  .ph .tag { font-size:10px; font-weight:700; color:var(--accent); }
   .dot { width:9px; height:9px; border-radius:50%; background:#3a424e; flex:none; }
   .dot.active { background:var(--accent); box-shadow:0 0 8px var(--accent); }
   .dot.passed { background:var(--ok); }
@@ -53,6 +58,7 @@
   #graph { flex:1; min-height:0; }
   #log { font:11px/1.5 ui-monospace,monospace; }
   .ev { padding:2px 0; border-bottom:1px solid #1c2330; color:var(--mut); }
+  .ev .pinfo { width:12px; height:12px; line-height:12px; font-size:8px; }
   .ev b { color:var(--txt); }
   table { width:100%; border-collapse:collapse; }
   td,th { text-align:left; padding:3px 4px; border-bottom:1px solid #1c2330; vertical-align:top; }
@@ -63,6 +69,7 @@
   .pill.style { background:rgba(139,151,166,.18); color:var(--mut); }
   .pill.ok   { background:rgba(76,208,125,.18); color:var(--ok); }
   .count { margin-left:auto; background:var(--line); color:var(--mut); border-radius:10px; padding:0 7px; font-size:10px; font-weight:700; }
+  #ledger { overflow-x:auto; } #ledger table { white-space:nowrap; }
   .track { font-size:10px; color:var(--accent); cursor:pointer; text-transform:none; letter-spacing:0; font-weight:400; }
   .track:hover { text-decoration:underline; }
   .pchart { display:flex; align-items:flex-end; gap:6px; height:180px; padding:10px 0; overflow-x:auto; border-bottom:1px solid var(--line); }
@@ -109,9 +116,7 @@
 
 <div id="grid">
   <div class="col">
-    <div class="panel"><h2><span class="pinfo" data-p="phases">i</span> Phases
-      <a class="track" id="ph-critic">critic</a> <a class="track" id="ph-judge">judge</a>
-      <span id="run-status"></span></h2><div id="phases"></div></div>
+    <div class="panel"><h2><span class="pinfo" data-p="phases">i</span> Phases <span id="run-status"></span></h2><div id="phases"></div></div>
     <div class="panel"><h2><span class="pinfo" data-p="timeline">i</span> Event timeline</h2><div class="body" id="log"></div></div>
   </div>
   <div class="col center">
@@ -132,11 +137,11 @@
       <div class="body" id="outline"><span class="muted">—</span></div>
     </div>
   </div>
-  <div class="col">
+  <div class="col" id="right-col">
     <div class="panel"><h2><span class="pinfo" data-p="gate">i</span> Formal gate</h2><div class="body" id="gate"><span class="muted">waiting…</span></div></div>
-    <div class="panel"><h2><span class="pinfo" data-p="feedback">i</span> Agent feedback (critic) <a class="track" id="track-progress">track progress</a> <span class="count" id="fb-count">0</span></h2><div class="body" id="feedback"><span class="muted">—</span></div></div>
-    <div class="panel"><h2><span class="pinfo" data-p="ledger">i</span> Claims ledger <span class="count" id="ledger-count">0</span></h2><div class="body" id="ledger"><span class="muted">—</span></div></div>
-    <div class="panel"><h2><span class="pinfo" data-p="research">i</span> Research sources <span class="count" id="research-count">0</span></h2><div class="body" id="research"><span class="muted">—</span></div></div>
+    <div class="panel collapsible"><h2><span class="pinfo" data-p="ledger">i</span> <span class="caret">▾</span> Claims ledger <span class="count" id="ledger-count">0</span></h2><div class="body" id="ledger"><span class="muted">—</span></div></div>
+    <div class="panel collapsible"><h2><span class="pinfo" data-p="research">i</span> <span class="caret">▾</span> Research sources <span class="count" id="research-count">0</span></h2><div class="body" id="research"><span class="muted">—</span></div></div>
+    <div class="panel collapsible"><h2><span class="pinfo" data-p="feedback">i</span> <span class="caret">▾</span> Agent feedback (critic) <a class="track" id="track-progress">track progress</a> <span class="count" id="fb-count">0</span></h2><div class="body" id="feedback"><span class="muted">—</span></div></div>
   </div>
 </div>
 
@@ -184,6 +189,7 @@
     <label><span>research <span class="info" title="Writes web-search queries and reads the results to gather facts. Runs in intake (to inform the outline) and expand (to fill its gaps).">i</span></span> <select class="sm" id="m_research"></select></label>
     <label><span>structure <span class="info" title="Drafts the deck outline from the brief + research: the thesis, sections, points and recommendation, wired together as the argument graph.">i</span></span> <select class="sm" id="m_planner"></select></label>
     <label><span>claims <span class="info" title="Extracts grounded quantitative claims from the gathered material and attaches them to the outline — the figures the formal gate then verifies.">i</span></span> <select class="sm" id="m_claims"></select></label>
+    <label><span>writer <span class="info" title="Writes each slide in the detail phase: turns the outline point(s) into a sharp headline and connected supporting bullets, and picks which ledger figures to show. Runs once per slide.">i</span></span> <select class="sm" id="m_writer"></select></label>
     <label><span>critic <span class="info" title="Reviews the deck like a managing director and raises findings. Hard findings (factual/logical errors) block a phase; quality notes are warnings.">i</span></span> <select class="sm" id="m_critic"></select></label>
     <label><span>reviser <span class="info" title="Repairs the deck: turns a violation or finding into a precise patch (fix a value, add an edge, retype a node) applied to the structured deck.">i</span></span> <select class="sm" id="m_reviser"></select></label>
     <label><span>judge <span class="info" title="Scores narrative quality 0–1 during the final polish loop; the agent keeps improving until the score plateaus (diminishing returns).">i</span></span> <select class="sm" id="m_judge"></select></label>
@@ -204,7 +210,7 @@ function renderPhases(){
     const st = phaseState[p] || "";
     const tag = st==="active" ? '<span class="tag">running…</span>'
               : st==="escalated" ? '<span class="tag" style="color:var(--hard)">escalated</span>' : "";
-    return `<div class="ph"><span class="dot ${st}"></span><span>${p} <span class="pinfo" data-ph="${p}">i</span></span>${tag}</div>`;
+    return `<div class="ph"><span class="dot ${st}"></span><span class="phn">${p} <span class="pinfo" data-ph="${p}">i</span></span><a class="track step-prog" data-ph="${p}">progress</a>${tag}</div>`;
   }).join("");
   const m = { running:["running","warn"], paused:["paused","warn"], completed:["completed","ok"], escalated:["escalated","hard"] };
   $("run-status").innerHTML = m[runStatus] ? `<span class="pill ${m[runStatus][1]}">${m[runStatus][0]}</span>` : "";
@@ -214,7 +220,7 @@ function log(e){
   const d = e.message || e.query || e.detail || e.status || (e.queries? e.queries.length+" queries" : "") || "";
   const row = document.createElement("div");
   row.className = "ev";
-  row.innerHTML = `<b>${esc(e.type)}</b> <span>${esc(e.phase||"")}</span> ${esc(d)}`;
+  row.innerHTML = `<span class="pinfo" data-ev="${esc(e.type)}">i</span> <b>${esc(e.type)}</b> <span>${esc(e.phase||"")}</span> ${esc(d)}`;
   $("log").prepend(row);
 }
 
@@ -242,8 +248,12 @@ function renderGraph(ir, highlight){
       layout:{hierarchical:{enabled:true, direction:"UD", sortMethod:"directed", levelSeparation:95, nodeSpacing:140}},
       physics:false, autoResize:true, interaction:{dragNodes:true, zoomView:true, dragView:true} });
     network.on("doubleClick", p => { if(p.nodes.length) showNode(p.nodes[0]); });
-  } else { network.setData(data); }
-  setTimeout(()=>{ try{ network.fit({animation:false}); }catch(e){} }, 50);  // keep nodes within the canvas
+    setTimeout(()=>{ try{ network.fit({animation:false}); }catch(e){} }, 50);  // fit once, on first render
+  } else {  // preserve the user's zoom/pan across live graph updates
+    const pos = network.getViewPosition(), scale = network.getScale();
+    network.setData(data);
+    try{ network.moveTo({position: pos, scale, animation: false}); }catch(e){}
+  }
 }
 
 function showNode(id){
@@ -326,24 +336,69 @@ function renderLedger(ir){
       <td>${Number(c.value).toLocaleString()} ${esc(c.unit)}</td>
       <td>${c.source_ref? esc(c.source_ref.kind):'<span class="pill warn">derived</span>'}</td></tr>`).join("") + `</table>`;
 }
-let progressOpen = false, judgeOpen = false;
-function openModal(html){ progressOpen = judgeOpen = false; $("modal-body").innerHTML = html; $("modal").style.display = "flex"; }
-function closeModal(){ $("modal").style.display = "none"; progressOpen = judgeOpen = false; }
-
-// judge score over the finalize polish rounds
-let judgeSeries = [];
-function showJudge(){
-  judgeOpen = true; progressOpen = false;
-  if(!judgeSeries.length){ $("modal-body").innerHTML = '<h3>Judge score</h3><p class="muted">No polish yet — the judge runs in the finalize phase.</p>'; }
-  else {
-    const bars = judgeSeries.map((s,i)=>`<div class="pcol"><div class="pbar"><div title="${s.toFixed(2)}" style="margin-top:auto;height:${Math.round(s*100)}%;background:var(--accent)"></div></div><div class="plabel">${i+1}</div></div>`).join("");
-    const first = judgeSeries[0], last = judgeSeries[judgeSeries.length-1];
-    $("modal-body").innerHTML = `<h3>Judge score</h3>
-      <p class="muted">Narrative-quality score (0–1, higher is better) at each finalize polish round. Polish stops when it plateaus.</p>
-      <div class="pchart">${bars}</div>
-      <p class="muted">${first.toFixed(2)} → ${last.toFixed(2)} over ${judgeSeries.length} round(s).</p>`;
-  }
+let progressOpen = false, liveStep = null;
+function openModal(html){ progressOpen = false; liveStep = null; $("modal-body").innerHTML = html; $("modal").style.display = "flex"; }
+// set the modal body but keep any chart's horizontal scroll across live re-renders
+function setModalBody(html){
+  const prev = [...$("modal-body").querySelectorAll(".pchart")].map(c => c.scrollLeft);
+  $("modal-body").innerHTML = html;
+  [...$("modal-body").querySelectorAll(".pchart")].forEach((c,i) => { if(prev[i] != null) c.scrollLeft = prev[i]; });
   $("modal").style.display = "flex";
+}
+function closeModal(){ $("modal").style.display = "none"; progressOpen = false; liveStep = null; }
+
+// per-step progress: critic convergence for the phase (+ judge score for finalize, research for intake/expand)
+let judgeSeries = [];
+let researchByPhase = {};   // phase -> {queries, docs}
+function _bumpResearch(phase, q, d){
+  const r = researchByPhase[phase] = researchByPhase[phase] || {queries:0, docs:0};
+  r.queries += q; r.docs += d;
+}
+function _stepBars(series){
+  return series.map(d=>{
+    const total = d.hard+d.warn+d.style+d.closed || 1, pct = n => 100*n/total;
+    const seg = (n,c,t) => n? `<div title="${t}: ${n}" style="height:${pct(n)}%;background:${c}"></div>`:"";
+    return `<div class="pcol"><div class="pbar">${seg(d.hard,"var(--hard)","open hard")}${seg(d.warn,"var(--warn)","open warn")}${seg(d.style,"#8b97a6","open style")}${seg(d.closed,"var(--ok)","addressed")}</div><div class="plabel">${esc(d.label)}</div></div>`;
+  }).join("");
+}
+function showStepProgress(phase){
+  liveStep = phase; progressOpen = false;
+  const series = progressSeries.filter(d => d.phase === phase);
+  const hasCritic = series.some(d => d.hard + d.warn + d.style + d.closed > 0);
+  const hasJudge = phase === "finalize" && judgeSeries.length > 0;
+  const r = researchByPhase[phase];
+  let html = `<h3>${esc(phase)} progress</h3>`;
+  if(r){  // intake & expand do web research; show what was gathered
+    html += `<p class="muted">Research: ${r.queries} quer${r.queries===1?"y":"ies"} → ${r.docs} document(s) gathered.</p>`;
+  }
+  if(hasJudge){
+    const bars = judgeSeries.map((s,i)=>{
+      const color = s.kept ? "var(--accent)" : "#8b97a6";  // grey = scored but no edit kept
+      const tip = `${s.score.toFixed(2)}${s.reason?" · "+s.reason:""}`;
+      return `<div class="pcol"><div class="pbar"><div title="${esc(tip)}" style="margin-top:auto;height:${Math.round(s.score*100)}%;background:${color}"></div></div><div class="plabel">${i+1}</div></div>`;
+    }).join("");
+    html += `<p class="muted">Judge score (0–1) at each polish round — <b>blue</b> = improvement kept, <b>grey</b> = stopped (plateau, no findings, or the edit would regress the gate). Hover a bar for the reason.</p><div class="pchart">${bars}</div>`;
+  }
+  const legend = `<div class="plegend"><span><i style="background:var(--ok)"></i>addressed</span><span><i style="background:var(--hard)"></i>hard</span><span><i style="background:var(--warn)"></i>warn</span></div>`;
+  if(hasCritic && phase==="detail"){
+    // detail runs one checkpoint per slide (attempt resets to 0 per slide) — collapse the
+    // long per-attempt sequence into one bar per slide (its final state + attempt count).
+    const slides = [];
+    for(const d of series){ if(d.attempt===0 || !slides.length) slides.push([]); slides[slides.length-1].push(d); }
+    const clean = slides.filter(g => { const d=g[g.length-1]; return d.hard+d.warn+d.style===0; }).length;
+    const bars = slides.map((g,i)=>{
+      const d=g[g.length-1], total=d.hard+d.warn+d.style+d.closed||1, pct=n=>100*n/total;
+      const seg=(n,c,t)=>n?`<div title="${t}: ${n}" style="height:${pct(n)}%;background:${c}"></div>`:"";
+      return `<div class="pcol"><div class="pbar" title="slide ${i+1} · ${g.length} attempt(s)">${seg(d.hard,"var(--hard)","hard")}${seg(d.warn,"var(--warn)","warn")}${seg(d.style,"#8b97a6","style")}${seg(d.closed,"var(--ok)","addressed")}</div><div class="plabel">s${i+1}${g.length>1?" "+g.length+"×":""}</div></div>`;
+    }).join("");
+    html += `<p class="muted">Final state per slide — ${slides.length} slides, ${clean} clean (each is one checkpoint, retried until clean; "·N×" = attempts).</p>
+      <div class="pchart">${bars}</div>${legend}`;
+  } else if(hasCritic){
+    html += `<p class="muted">Critic findings at each checkpoint (bars labelled <b>phase·attempt</b>) — open by level vs. addressed.</p>
+      <div class="pchart">${_stepBars(series)}</div>${legend}`;
+  }
+  if(!r && !hasCritic && !hasJudge) html += '<p class="muted">No progress recorded for this step yet.</p>';
+  setModalBody(html);
 }
 
 // critic progress over repair attempts: one snapshot per checkpoint
@@ -351,16 +406,18 @@ let progressSeries = [];
 function recordProgress(e){
   let hard=0, warn=0, style=0, closed=0;
   for(const it of critiques.values()){
+    if(it.phase !== e.phase) continue;   // per-phase, so step views and the overall view both work
     if(it.status==="resolved") closed++;
     else if(it.sev==="hard") hard++;
     else if(it.sev==="warn") warn++;
     else style++;
   }
-  progressSeries.push({ label:`${(e.phase||"").slice(0,2)}·${e.attempt??""}`, hard, warn, style, closed });
+  progressSeries.push({ phase:e.phase, attempt:e.attempt ?? 0, label:`${(e.phase||"").slice(0,2)}·${e.attempt??""}`, hard, warn, style, closed });
 }
 function showProgress(){
-  progressOpen = true; judgeOpen = false;
-  if(!progressSeries.length){ $("modal-body").innerHTML = '<h3>Critic progress</h3><p class="muted">No checkpoints yet.</p>'; }
+  progressOpen = true; liveStep = null;
+  let html;
+  if(!progressSeries.length){ html = '<h3>Critic progress</h3><p class="muted">No checkpoints yet.</p>'; }
   else {
     const bars = progressSeries.map(d=>{
       const total = d.hard+d.warn+d.style+d.closed || 1;
@@ -370,8 +427,8 @@ function showProgress(){
     }).join("");
     const last = progressSeries[progressSeries.length-1];
     const tot = last.hard+last.warn+last.style+last.closed || 1;
-    $("modal-body").innerHTML = `<h3>Critic progress</h3>
-      <p class="muted">Each bar is one checkpoint (repair attempt) — the share of findings open by level vs. addressed. Updates live.</p>
+    html = `<h3>Critic progress</h3>
+      <p class="muted">Each bar is one checkpoint, labelled <b>phase·attempt</b> (e.g. st·0 = structure, attempt 0) — the share of findings open by level vs. addressed. Updates live.</p>
       <div class="pchart">${bars}</div>
       <div class="plegend"><span><i style="background:var(--ok)"></i>addressed</span>
         <span><i style="background:var(--hard)"></i>open hard</span>
@@ -379,7 +436,7 @@ function showProgress(){
         <span><i style="background:#8b97a6"></i>open style</span></div>
       <p class="muted">Latest: ${Math.round(100*last.closed/tot)}% addressed · ${last.hard} hard still open.</p>`;
   }
-  $("modal").style.display = "flex";
+  setModalBody(html);
 }
 
 // surface a stop (escalation/error) as a persistent red bar + auto-opened details modal
@@ -394,6 +451,7 @@ function showAlert(summary, detailHtml){
 function sendDecision(choice){
   fetch("/decision", { method:"POST", headers:{"Content-Type":"application/json"},
                        body: JSON.stringify({ choice }) });
+  if(choice !== "stop"){ runStatus = "running"; renderPhases(); }  // resuming -> clear PAUSED at once
   $("alert-bar").style.display = "none";
   $("modal").style.display = "none";
 }
@@ -462,8 +520,10 @@ function opLabel(o){
   return `${o.op}(${o.target})${d}`;
 }
 function renderFeedback(){
-  $("fb-count").textContent = critiques.size;
-  if(!critiques.size){ $("feedback").innerHTML='<span class="muted">—</span>'; return; }
+  const total = critiques.size;
+  const addressed = [...critiques.values()].filter(it => it.status==="resolved").length;
+  $("fb-count").innerHTML = `<span style="color:var(--ok)">${addressed}</span>/${total}`;  // addressed/total
+  if(!total){ $("feedback").innerHTML='<span class="muted">—</span>'; return; }
   const items = [...critiques.values()].sort((a,b)=>(a.status==="open"?0:1)-(b.status==="open"?0:1));
   $("feedback").innerHTML = items.map(it=>{
     const sev = `<span class="pill ${it.sev}">${esc(it.sev)}</span>`;          // severity kept always
@@ -485,11 +545,20 @@ function renderResearch(){
     <br><span class="muted">${esc((d.content||"").slice(0,140))}</span></div>`).join("");
 }
 
-function handle(e){
+function handle(e){  // keep the right column's scroll position steady as its panels re-render
+  const rc = $("right-col"), top = rc ? rc.scrollTop : 0;
+  onEvent(e);
+  if(rc && e.type !== "run_started") rc.scrollTop = top;  // a fresh run is allowed to reset to top
+}
+const RESUME_EVENTS = ["phase_start","delta","checkpoint","fix","polish","research","research_start","research_query"];
+function onEvent(e){
   log(e);
+  // a paused run resumes the moment the worker emits active work again -> drop the PAUSED pill
+  if(runStatus==="paused" && RESUME_EVENTS.includes(e.type)){ runStatus="running"; renderPhases(); }
   if(e.type==="run_started"){
     phaseState={}; runStatus="running"; research=[]; network=null; critiques=new Map(); lastIR=null;
     gateState={phase:"",checks:[],violations:[],scope:{}}; checkPhases={}; progressSeries=[]; judgeSeries=[];
+    researchByPhase={};
     history=[]; following=true; viewIndex=0; $("seek").max=0; $("seek").value=0;
     $("scrub-label").textContent=""; $("changes").textContent="";
     $("graph").innerHTML=""; $("log").innerHTML=""; $("download").style.display="none"; $("alert-bar").style.display="none";
@@ -507,14 +576,16 @@ function handle(e){
     for(const p of PHASES){ if(p===e.phase) break; if(phaseState[p]!=="escalated") phaseState[p]="passed"; }
     phaseState[e.phase]="active"; renderPhases();
   }
-  if(e.type==="research_start"){ $("research").innerHTML=`<div class="muted">planning ${(e.queries||[]).length} queries…</div>`; }
+  if(e.type==="research_start"){ $("research").innerHTML=`<div class="muted">planning ${(e.queries||[]).length} queries…</div>`; _bumpResearch(e.phase,(e.queries||[]).length,0); if(liveStep===e.phase) showStepProgress(e.phase); }
   if(e.type==="research_query"){ $("research").insertAdjacentHTML("afterbegin", `<div class="muted">🔎 ${esc(e.query)}…</div>`); }
-  if(e.type==="research"){ research = research.concat(e.docs||[]); renderResearch(); }
+  if(e.type==="research"){ research = research.concat(e.docs||[]); renderResearch(); _bumpResearch(e.phase,0,(e.docs||[]).length); if(liveStep===e.phase) showStepProgress(e.phase); }
   if(e.type==="checkpoint"){
     gateState={phase:e.phase, checks:e.checks||[], violations:e.gate||[], scope:e.scope||{}};
     for(const c of (e.checks||[])) (checkPhases[c]=checkPhases[c]||new Set()).add(e.phase);
     renderGate(); updateCritiques(e.phase, e.findings); renderFeedback();
-    recordProgress(e); if(progressOpen) showProgress();   // live chart update
+    recordProgress(e);
+    if(progressOpen) showProgress();                       // live overall chart
+    if(liveStep===e.phase) showStepProgress(e.phase);      // live per-step chart
   }
   if(e.type==="patch"){ attachPatch(e.ops); renderFeedback(); }
   if(e.type==="awaiting_decision"){
@@ -523,7 +594,7 @@ function handle(e){
       <span class="pill ${v.severity}">${esc(v.severity)}</span> <b>${esc(v.constraint)}</b>
       <span class="muted">@ ${esc(v.location)}</span><br>${esc(v.message)}</div>`).join("");
     lastAlertHtml = `<h3>Couldn't converge · ${esc(e.phase)}</h3>
-      <p class="muted">After the repair budget, these remain unresolved. Choose how to proceed (it stops on its own in a few minutes if you don't):</p>${blockers}`;
+      <p class="muted">After the repair budget, these remain unresolved. Choose how to proceed (it stops on its own after 30 min if you don't):</p>${blockers}`;
     $("alert-bar").className = "paused";
     $("alert-bar").innerHTML = `⏸ <b>${esc(e.phase)}</b> couldn't converge —
       <button class="decide" data-choice="continue">Finish anyway</button>
@@ -546,7 +617,8 @@ function handle(e){
     if(e.status==="completed") for(const p of PHASES) if(phaseState[p]!=="escalated") phaseState[p]="passed";
     runStatus = e.status; renderPhases();
   }
-  if(e.type==="polish"){ judgeSeries.push(e.judge||0); if(judgeOpen) showJudge(); }   // live judge chart
+  if(e.type==="polish"){ judgeSeries.push({score:e.judge||0, kept:e.kept, reason:e.reason||""});
+    if(liveStep==="finalize") showStepProgress("finalize"); }
   if(e.type==="rendered"){ const a=$("download"); a.href="/deck/"+e.filename; a.style.display="inline-block"; }
   if(e.ir){ pushSnapshot(e); }   // record snapshot + render (live, unless the user scrubbed back)
 }
@@ -622,12 +694,31 @@ const PHASE_INFO = {
     <p>A whole-deck pass. The full formal gate runs once more, then the clean deck enters a judge-driven <b>polish</b> loop: the critic suggests improvements, the reviser applies them, and a quality judge scores the narrative — stopping when the score plateaus (diminishing returns).</p>
     <p>The finished deck is then rendered to a PowerPoint file you can download.</p>`,
 };
+// what each timeline event means
+const EVENT_INFO = {
+  run_started: "<h3>run started</h3><p>The run began — the agent starts building the deck from your brief and settings.</p>",
+  phase_start: "<h3>phase start</h3><p>A new phase began. The pipeline runs intake → structure → expand → detail → finalize.</p>",
+  research_start: "<h3>research start</h3><p>The agent planned a batch of web-search queries for this phase.</p>",
+  research_query: "<h3>research query</h3><p>The agent is running one web search to gather facts.</p>",
+  research: "<h3>research</h3><p>A query returned documents; they're stored in the Source Index (with provenance) for grounding claims.</p>",
+  delta: "<h3>delta</h3><p>A generation step changed the deck (e.g. drafted structure or extracted claims); the scoped gate re-checked it immediately.</p>",
+  checkpoint: "<h3>checkpoint</h3><p>A phase checkpoint ran the formal gate + critic. Hard violations become blockers routed to the reviser.</p>",
+  fix: "<h3>fix</h3><p>The reviser attempted a repair to clear the checkpoint's blocking violations.</p>",
+  patch: "<h3>patch</h3><p>The exact edit the reviser applied to the deck (set a value, rewrite text, add/drop an edge or node).</p>",
+  polish: "<h3>polish</h3><p>A finalize polish round — the judge scored the narrative and the reviser applied an improvement; repeats until the score plateaus.</p>",
+  escalate: "<h3>escalate</h3><p>A checkpoint couldn't be cleared within its repair budget. The run pauses for your decision (or stops).</p>",
+  awaiting_decision: "<h3>awaiting decision</h3><p>The run is paused — choose Finish anyway, More attempts, or Stop.</p>",
+  run_done: "<h3>run done</h3><p>The run finished — status is completed or escalated.</p>",
+  rendered: "<h3>rendered</h3><p>The finished deck was written to a downloadable PowerPoint file.</p>",
+  error: "<h3>error</h3><p>The run stopped on an error (often a transient API issue — retry).</p>",
+};
 document.addEventListener("click", e => {
   const p = e.target.closest && e.target.closest(".pinfo");
   if(!p) return;
   e.stopPropagation();
   if(p.dataset.p && PANEL_INFO[p.dataset.p]) openModal(PANEL_INFO[p.dataset.p]);
   else if(p.dataset.ph && PHASE_INFO[p.dataset.ph]) openModal(PHASE_INFO[p.dataset.ph]);
+  else if(p.dataset.ev && EVENT_INFO[p.dataset.ev]) openModal(EVENT_INFO[p.dataset.ev]);
 });
 
 $("alert-bar").onclick = e => {
@@ -637,13 +728,21 @@ $("alert-bar").onclick = e => {
   else openModal(lastAlertHtml);                                            // reopen details
 };
 
+// collapsible panels: clicking the title toggles, except on the (i) / track-progress controls
+document.querySelectorAll(".panel.collapsible h2").forEach(h => {
+  h.onclick = e => { if(!e.target.closest(".pinfo, .track")) h.parentElement.classList.toggle("collapsed"); };
+});
+
 $("track-progress").onclick = e => { e.stopPropagation(); showProgress(); };
-$("ph-critic").onclick = e => { e.stopPropagation(); showProgress(); };
-$("ph-judge").onclick = e => { e.stopPropagation(); showJudge(); };
+// per-step "progress" links (delegated, since the phase rows are re-rendered)
+$("phases").addEventListener("click", e => {
+  const a = e.target.closest(".step-prog");
+  if(a){ e.stopPropagation(); showStepProgress(a.dataset.ph); }
+});
 
 $("open-settings").onclick = ()=> $("settings-modal").style.display="flex";
 $("settings-close").onclick = ()=> $("settings-modal").style.display="none";
-for(const m of ["modal","settings-modal"]) $(m).onclick = ev => { if(ev.target===$(m)){ $(m).style.display="none"; if(m==="modal") progressOpen=judgeOpen=false; } };
+for(const m of ["modal","settings-modal"]) $(m).onclick = ev => { if(ev.target===$(m)){ $(m).style.display="none"; if(m==="modal"){ progressOpen=false; liveStep=null; } } };
 
 // clicking an (i) shows its role description (and must NOT activate the label's dropdown)
 function showInfo(el){
@@ -681,7 +780,7 @@ $("run").onclick = async () => {
         searches_per_query:Number($("spq").value), critic_new_per_pass:Number($("critic_new").value),
         max_fix:Number($("max_fix").value),
         research_model:$("m_research").value, planner_model:$("m_planner").value,
-        claims_model:$("m_claims").value, critic_model:$("m_critic").value,
+        claims_model:$("m_claims").value, writer_model:$("m_writer").value, critic_model:$("m_critic").value,
         reviser_model:$("m_reviser").value, judge_model:$("m_judge").value,
         title:"Investment Memo" }) });
   } finally { setTimeout(()=>$("run").disabled=false, 1500); }

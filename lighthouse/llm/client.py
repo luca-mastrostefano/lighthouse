@@ -99,6 +99,8 @@ class LLMClient:
                     "input_schema": schema}],
             tool_choice={"type": "tool", "name": tool_name},
         )
+        if resp.stop_reason == "max_tokens":  # truncated tool JSON parses to {} -> fail loudly, not silently
+            raise ValueError(f"structured output truncated at max_tokens={max_tokens}; raise max_tokens")
         for block in resp.content:
             if block.type == "tool_use":
                 return block.input

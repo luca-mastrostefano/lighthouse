@@ -18,27 +18,41 @@ from lighthouse.ir import DeckIR
 from lighthouse.verify.base import Violation
 
 REL_TOL = 0.01
-_SCALE = {"k": 1e3, "m": 1e6, "mn": 1e6, "b": 1e9, "bn": 1e9}
-# the (?![a-z]) stops a scale letter from matching inside a word ("b" of "by", "m" of "may")
-_NUMBER = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(bn|mn|k|m|b|%)?(?![a-z])", re.IGNORECASE)
+# word scales, short suffixes, and energy units, all to base units
+_SCALES = {
+    "thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12,
+    "k": 1e3, "m": 1e6, "mn": 1e6, "b": 1e9, "bn": 1e9,
+    "kwh": 1e3, "mwh": 1e6, "gwh": 1e9, "twh": 1e12,
+}
+# (?![a-z]) stops a scale letter from matching inside a word ("b" of "by"); longer words
+# come first in the alternation so they win over the single-letter suffixes.
+_NUMBER = re.compile(
+    r"(-?\d[\d,]*(?:\.\d+)?)\s*"
+    r"(trillion|billion|million|thousand|twh|gwh|mwh|kwh|bn|mn|[kmb]|%)?(?![a-z])",
+    re.IGNORECASE,
+)
 
 
 def _magnitudes(span: str) -> list[float]:
-    """Every numeric magnitude in the span, scaled by any k/m/bn suffix. A percentage is
-    emitted both as written (55) and as a ratio (0.55), since claims store ratios as decimals."""
+    """Numeric magnitudes in a span, tolerant of unit/scale formatting: word scales
+    (billion), energy units (GWh→1e9), percentages, negatives, and 'X in Y' ratios. Both the
+    raw and scaled forms are emitted so either storage convention (500 or 5e11) matches."""
     out: list[float] = []
-    for num, suffix in _NUMBER.findall(span):
+    for num, scale in _NUMBER.findall(span):
         try:
             value = float(num.replace(",", ""))
         except ValueError:
             continue
-        suffix = suffix.lower()
-        if suffix in _SCALE:
-            out.append(value * _SCALE[suffix])
-        elif suffix == "%":
-            out.extend([value, value / 100])
+        s = scale.lower()
+        if s == "%":  # sign-agnostic: "-13%"/"fell 20%" -> ±0.13 / ±0.2 and ±13 / ±20
+            out += [value, -value, value / 100, -value / 100]
+        elif s in _SCALES:
+            out += [value, value * _SCALES[s]]
         else:
             out.append(value)
+    for a, b in re.findall(r"(\d+)\s+in\s+(\d+)", span):  # "1 in 9" -> 0.111
+        if float(b):
+            out.append(float(a) / float(b))
     return out
 
 

@@ -50,18 +50,32 @@ class LLMCritic:
         self.max_new = max_new  # genuinely-new findings allowed per follow-up pass (convergence dial)
 
     def __call__(self, ir: DeckIR, phase_name: str,
-                 prior: list[Violation] | None = None) -> list[Violation]:
+                 prior: list[Violation] | None = None,
+                 focus_slide: int | None = None) -> list[Violation]:
         if not ir.nodes:
             return []  # nothing drafted yet (e.g. intake) -- nothing to critique
-        outline = "\n".join(f"[{n.id} | slide {n.slide}] {n.kind}: {n.text}" for n in ir.nodes)
-        user = outline
+        # In the detail phase we close one slide at a time: critique ONLY that slide, so the
+        # loop doesn't keep re-flagging unrelated slides' issues at every checkpoint. Whole-deck
+        # coherence is the finalize critic's job.
+        nodes, focus_note = ir.nodes, ""
+        if focus_slide is not None:
+            nodes = [n for n in ir.nodes if n.slide == focus_slide]
+            if not nodes:
+                return []  # nothing on this slide -- nothing to critique
+            thesis = next((n for n in ir.nodes if n.kind == "thesis"), None)
+            ctx = f"DECK THESIS (context only, do not critique): {thesis.text}\n\n" if thesis else ""
+            focus_note = (f"{ctx}You are reviewing ONLY slide {focus_slide}. Raise findings strictly "
+                          f"about the content below; other slides and overall deck structure are "
+                          f"reviewed separately, so do NOT raise findings about them here.\n\n")
+        outline = "\n".join(f"[{n.id} | slide {n.slide}] {n.kind}: {n.text}" for n in nodes)
+        user = focus_note + outline
         prior_hard = [p for p in (prior or []) if p.severity == "hard"]
         if prior_hard:  # keep the loop converging: re-check prior issues rather than invent nits
             listed = "\n".join(f"- @ {p.location}: {p.message}" for p in prior_hard)
             add = (f"Add at most {self.max_new} genuinely new, important contradictions, not minor nits."
                    if self.max_new > 0 else "Do NOT add any new findings; only re-check the prior ones.")
-            user = (f"{outline}\n\nPREVIOUSLY RAISED — re-check each and KEEP it only if it still "
-                    f"applies (drop if the latest text resolves it). {add}\n{listed}")
+            user = (f"{focus_note}{outline}\n\nPREVIOUSLY RAISED — re-check each and KEEP it only if it "
+                    f"still applies (drop if the latest text resolves it). {add}\n{listed}")
         data = self.llm.complete_tool(CRITIC_SYSTEM.format(phase=phase_name), user, FINDINGS_SCHEMA)
         findings: list[Violation] = []
         for f in data.get("findings", []):

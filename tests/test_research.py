@@ -59,7 +59,9 @@ def test_research_sourced_claim_grounds_through_the_process():
     tam_doc = Document(source_id="web_tam", kind="live_data",
                        content="The market TAM is EUR 5,000,000,000 in 2024.", url="http://x/tam")
     provider = FakeResearchProvider([tam_doc])
-    fake = FakeLLM([{"queries": ["market size"]}, PLANNER_OUT, {"queries": ["tam"]}, CLAIMS_OUT])
+    writer = {"headline": "Sharper takeaway", "bullets": ["Point A.", "Point B."], "figure_claim_ids": []}
+    fake = FakeLLM([{"queries": ["market size"]}, PLANNER_OUT, {"queries": ["tam"]}, CLAIMS_OUT,
+                    *([writer] * 4)])  # + one writer per slide
 
     steps = finance_steps(fake, provider, brief="Assess AcmeCo.", data="", n_slides=4)
     res = Orchestrator(build_finance_phases(steps), reviser=lambda ir, v: ir).run(DeckIR(title="AcmeCo"))

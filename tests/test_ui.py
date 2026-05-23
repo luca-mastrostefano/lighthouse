@@ -30,7 +30,7 @@ def test_index_page_served_with_controls():
     assert r.status_code == 200 and "Deep Research" in r.text
     assert "claude-haiku" in r.text and "claude-sonnet" in r.text  # model options present
     assert "Settings" in r.text and "Research breadth" in r.text  # settings modal present
-    assert r.text.count('class="sm"') == 6  # six per-step model selects
+    assert r.text.count('class="sm"') == 7  # per-step model selects (incl. the slide writer)
 
 
 def test_run_request_defaults_match_original_behavior():

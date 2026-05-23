@@ -60,6 +60,12 @@ class _DemoLLM:
         return self._q.pop(0)
 
     def complete_tool(self, system, user, schema, tool_name="emit", max_tokens=4096):
+        if "bullets" in schema.get("properties", {}):  # per-slide writer (not part of the script)
+            return {"headline": "",  # keep the planner's slide title in the demo
+                    "bullets": ["Adoption is broadening across regions and vehicle segments.",
+                                "Falling battery costs keep widening the addressable market.",
+                                "Growth concentrates among scaled, cost-advantaged makers."],
+                    "figure_claim_ids": []}
         return self._q.pop(0)
 
 

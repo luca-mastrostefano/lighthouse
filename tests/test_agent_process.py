@@ -156,3 +156,19 @@ def test_polish_discards_edits_that_would_regress_the_gate():
     assert res.ir.claim("rev_fy24").value == 128_000_000  # regressive edit was rejected
     assert hard_count(run_all(res.ir)) == 0
     assert not [e for e in res.trace if e.event == "polish"]
+
+
+def test_polish_emits_judge_score_even_when_no_edit_is_kept():
+    # the finalize chart was blank when polish couldn't improve; now every round is emitted
+    def breaking_reviser(ir, findings):
+        ir = ir.model_copy(deep=True)
+        ir.claim("rev_fy24").value = 999  # regresses the gate -> edit discarded
+        return ir
+
+    events = []
+    Orchestrator(_one_clean_phase(), reviser=breaking_reviser, critic=_quality_critic,
+                 judge=_RampJudge(), observer=events.append).run(DeckIR(title="AcmeCo"))
+
+    polish = [e for e in events if e["type"] == "polish"]
+    assert len(polish) == 1 and polish[0]["kept"] is False  # scored, but nothing kept
+    assert isinstance(polish[0]["judge"], float) and polish[0]["reason"]

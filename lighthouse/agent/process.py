@@ -121,7 +121,7 @@ class Orchestrator:
 
         for phase in self.phases:
             self._emit("phase_start", phase.name, ir)
-            for step in phase.steps:
+            for idx, step in enumerate(phase.steps):
                 ir = step(ir)
                 violations = run_all(ir, phase.constraints)
                 trace.append(
@@ -129,8 +129,8 @@ class Orchestrator:
                                f"step produced {len(violations)} violation(s)")
                 )
                 self._emit("delta", phase.name, ir, violations=[_vio(v) for v in violations])
-                if phase.checkpoint_per_step:
-                    result, ir = self._checkpoint(phase, ir, trace)
+                if phase.checkpoint_per_step:  # one step per slide -> critique that slide only
+                    result, ir = self._checkpoint(phase, ir, trace, focus_slide=idx + 1)
                     results.append(result)
                     if result.status == "escalated":
                         self._emit("run_done", phase.name, ir, status="escalated")
@@ -148,7 +148,7 @@ class Orchestrator:
         return RunResult(ir, "completed", results, trace)
 
     def _checkpoint(
-        self, phase: Phase, ir: DeckIR, trace: list[TraceEntry]
+        self, phase: Phase, ir: DeckIR, trace: list[TraceEntry], focus_slide: int | None = None
     ) -> tuple[PhaseResult, DeckIR]:
         active = phase.constraints if phase.constraints is not None else default_constraints()
         check_names = [c.name for c in active]
@@ -156,7 +156,12 @@ class Orchestrator:
         budget, i = self.max_fix_iterations, 0
         while True:
             gate = run_all(ir, phase.constraints)
-            findings = self.critic(ir, phase.name, prior) if self.critic else []
+            if not self.critic:
+                findings = []
+            elif focus_slide is not None:  # detail phase: scope critique to the current slide
+                findings = self.critic(ir, phase.name, prior, focus_slide=focus_slide)
+            else:
+                findings = self.critic(ir, phase.name, prior)
             prior = findings
             blocking = [v for v in gate + findings if v.severity == "hard"]
             trace.append(
@@ -165,7 +170,7 @@ class Orchestrator:
             )
             scope = {c.name: (c.targets(ir) if hasattr(c, "targets") else []) for c in active}
             self._emit("checkpoint", phase.name, ir, attempt=i, checks=check_names, scope=scope,
-                       gate=[_vio(v) for v in gate], findings=[_vio(v) for v in findings])
+                       slide=focus_slide, gate=[_vio(v) for v in gate], findings=[_vio(v) for v in findings])
             if not blocking:
                 return PhaseResult(phase.name, "passed", i, []), ir
             if i >= budget:  # repair budget exhausted -> ask what to do (defaults to stopping)
@@ -194,18 +199,23 @@ class Orchestrator:
             return ir
         scores: list[float] = []
         for _ in range(self.max_polish_iterations):
-            scores.append(self.judge.score(ir))
+            score = self.judge.score(ir)  # always scored -> always emitted, so the UI sees it
+            scores.append(score)
             if plateaued(scores, self.plateau_patience, self.plateau_epsilon):
+                self._emit("polish", "finalize", ir, judge=score, kept=False, reason="score plateaued")
                 break
             findings = self.critic(ir, "finalize") if self.critic else []
             if not findings:
+                self._emit("polish", "finalize", ir, judge=score, kept=False, reason="no further findings")
                 break
             candidate = self.reviser(ir, findings)
-            if hard_count(run_all(candidate)) > 0:
-                break  # would regress the gate; keep the last clean deck
+            if hard_count(run_all(candidate)) > 0:  # would regress the gate; keep the last clean deck
+                self._emit("polish", "finalize", ir, judge=score, kept=False,
+                           reason="edit discarded — would regress the formal gate")
+                break
             ir = candidate
-            trace.append(TraceEntry("finalize", "polish", 0, f"judge={scores[-1]:.2f}"))
-            self._emit("polish", "finalize", ir, judge=scores[-1])
+            trace.append(TraceEntry("finalize", "polish", 0, f"judge={score:.2f}"))
+            self._emit("polish", "finalize", ir, judge=score, kept=True, reason="improvement kept")
         return ir
 
 

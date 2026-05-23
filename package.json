@@ -1,0 +1,9 @@
+{
+  "name": "lighthouse-render",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PptxGenJS render backend for Lighthouse decks (skill-faithful pptx creation).",
+  "dependencies": {
+    "pptxgenjs": "^3.12.0"
+  }
+}

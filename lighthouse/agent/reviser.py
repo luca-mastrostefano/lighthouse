@@ -49,45 +49,55 @@ PATCH_SCHEMA = {
 }
 
 
+# models (esp. lighter ones) sometimes return a patch field with the wrong type
+# (a string instead of an object/array); coerce so a bad shape can't crash the run.
+def _as_dict(v) -> dict:
+    return v if isinstance(v, dict) else {}
+
+
+def _as_list(v) -> list:
+    return v if isinstance(v, list) else []
+
+
 def apply_patch(ir: DeckIR, patch: dict) -> DeckIR:
     """Apply a patch defensively: a malformed entry (bad value, missing field, wrong type)
     is skipped rather than crashing the run -- repair is best-effort, and the gate re-checks."""
     ir = ir.model_copy(deep=True)
-    for cid, value in (patch.get("set_values") or {}).items():
+    for cid, value in _as_dict(patch.get("set_values")).items():
         try:
             ir.claim(cid).value = float(value)
         except (KeyError, ValueError, TypeError):
             pass  # ignore unknown ids / non-numeric values
-    for nid, text in (patch.get("set_text") or {}).items():
+    for nid, text in _as_dict(patch.get("set_text")).items():
         try:
             ir.node(nid).text = text
         except KeyError:
             pass
-    for nid, kind in (patch.get("set_kind") or {}).items():
+    for nid, kind in _as_dict(patch.get("set_kind")).items():
         if kind in VALID_KINDS:  # guard: an invalid kind would break rendering/checks
             try:
                 ir.node(nid).kind = kind
             except KeyError:
                 pass
-    for node in patch.get("add_nodes") or []:
+    for node in _as_list(patch.get("add_nodes")):
         try:
             ir.nodes.append(ArgumentNode(**node))
         except Exception:
             pass  # skip a malformed node spec rather than abort the fix
-    for edge in patch.get("add_edges") or []:
+    for edge in _as_list(patch.get("add_edges")):
         try:
             ir.edges.append(Edge(**edge))
         except Exception:
             pass
-    drop = set(patch.get("drop_claims") or [])
+    drop = {c for c in _as_list(patch.get("drop_claims")) if isinstance(c, str)}
     if drop:
         ir.claims = [c for c in ir.claims if c.id not in drop]
         for n in ir.nodes:  # keep references from dangling
             n.claim_ids = [cid for cid in n.claim_ids if cid not in drop]
-    drop_edges = {(d.get("src"), d.get("dst")) for d in (patch.get("drop_edges") or []) if isinstance(d, dict)}
+    drop_edges = {(d.get("src"), d.get("dst")) for d in _as_list(patch.get("drop_edges")) if isinstance(d, dict)}
     if drop_edges:
         ir.edges = [e for e in ir.edges if (e.src, e.dst) not in drop_edges]
-    drop_nodes = set(patch.get("drop_nodes") or [])
+    drop_nodes = {n for n in _as_list(patch.get("drop_nodes")) if isinstance(n, str)}
     if drop_nodes:
         ir.nodes = [n for n in ir.nodes if n.id not in drop_nodes]
         ir.edges = [e for e in ir.edges if e.src not in drop_nodes and e.dst not in drop_nodes]
@@ -109,22 +119,25 @@ def summarize_patch(patch: dict) -> list[dict]:
     """Flatten a patch into {op, target, detail} entries -- the actual change applied, shown
     next to the finding it resolved."""
     ops: list[dict] = []
-    for tid, val in patch.get("set_values", {}).items():
+    for tid, val in _as_dict(patch.get("set_values")).items():
         ops.append({"op": "set_values", "target": tid, "detail": str(val)})
-    for tid, txt in patch.get("set_text", {}).items():
-        ops.append({"op": "set_text", "target": tid, "detail": txt})
-    for tid, kind in patch.get("set_kind", {}).items():
-        ops.append({"op": "set_kind", "target": tid, "detail": kind})
-    for tid in patch.get("drop_claims", []):
+    for tid, txt in _as_dict(patch.get("set_text")).items():
+        ops.append({"op": "set_text", "target": tid, "detail": str(txt)})
+    for tid, kind in _as_dict(patch.get("set_kind")).items():
+        ops.append({"op": "set_kind", "target": tid, "detail": str(kind)})
+    for tid in _as_list(patch.get("drop_claims")):
         ops.append({"op": "drop_claim", "target": tid})
-    for tid in patch.get("drop_nodes", []):
+    for tid in _as_list(patch.get("drop_nodes")):
         ops.append({"op": "drop_node", "target": tid})
-    for e in patch.get("add_edges", []):
-        ops.append({"op": "add_edge", "target": f"{e.get('src')}→{e.get('dst')}"})
-    for e in patch.get("drop_edges", []):
-        ops.append({"op": "drop_edge", "target": f"{e.get('src')}→{e.get('dst')}"})
-    for n in patch.get("add_nodes", []):
-        ops.append({"op": "add_node", "target": n.get("id"), "detail": n.get("text", "")})
+    for e in _as_list(patch.get("add_edges")):
+        if isinstance(e, dict):
+            ops.append({"op": "add_edge", "target": f"{e.get('src')}→{e.get('dst')}"})
+    for e in _as_list(patch.get("drop_edges")):
+        if isinstance(e, dict):
+            ops.append({"op": "drop_edge", "target": f"{e.get('src')}→{e.get('dst')}"})
+    for n in _as_list(patch.get("add_nodes")):
+        if isinstance(n, dict):
+            ops.append({"op": "add_node", "target": n.get("id"), "detail": str(n.get("text", ""))})
     return ops
 
 

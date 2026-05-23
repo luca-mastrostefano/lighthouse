@@ -34,10 +34,16 @@ points, and a recommendation, all connected so nothing is orphaned.
 EDGE DIRECTION (important): an edge {"src","dst","relation":"supports"} means src SUPPORTS
 dst — point it FROM the supporting item TO what it supports. So: each point → its section,
 each section → the thesis, and the key points → the recommendation. The thesis and the
-recommendation must be on the receiving (dst) end — they are supported, never the source."""
+recommendation must be on the receiving (dst) end — they are supported, never the source.
+Keep node text concise and qualitative: state each point in words and do NOT embed specific
+figures or percentages — those are captured separately as grounded claims in the next phase
+(and rendered onto the slides from there)."""
 
-CLAIMS_SYSTEM = """Extract the grounded quantitative claims the outline needs from the
-source material. Return ONLY JSON: {"claims": [{"id","metric","entity","period","value",
+CLAIMS_SYSTEM = """Extract EVERY quantitative figure in the source material as a claim --
+market sizes, growth rates/CAGRs, margins, prices, volumes, market shares -- even if the
+same figure already appears in a slide's text. Capturing all the deck's numbers in the
+ledger is the goal; never return an empty list when the material contains figures.
+Return ONLY JSON: {"claims": [{"id","metric","entity","period","value",
 "unit","source_ref":{"source_id","span","kind"},"derived_from":[],"attach_to"}]}.
 Conventions (follow exactly):
   - "value" is the FULL number in base units: write 128000000, never 128 or "128M".
@@ -48,6 +54,29 @@ Conventions (follow exactly):
     input claim ids ([current, prior] for growth), store the result as a decimal ratio
     (0.0667 for 6.67%), and OMIT source_ref. Never cite a formula as a source.
   - "attach_to" is the node id the claim supports."""
+
+WRITER_SYSTEM = """You are writing ONE slide of an investment deck. You are given the slide's
+current skeleton point(s), the deck thesis, the grounded figures available for this slide, and
+research context. Turn the skeleton into a finished slide:
+  - "headline": a sharp, specific takeaway -- the slide's message, not a generic label.
+  - "bullets": 3-5 supporting points that connect into a coherent argument advancing the
+    thesis. Each is a full, specific sentence that builds on the last -- a narrative, never a
+    telegraphic fragment.
+  - "figure_claim_ids": the ids (from AVAILABLE FIGURES) of the numbers most worth showing.
+Keep bullets QUALITATIVE: state the insight in words. Do NOT put specific numbers or
+percentages in the bullets -- numbers belong to the figures, which are rendered from the
+verified ledger. Only reference figure ids that appear in AVAILABLE FIGURES.
+Return ONLY JSON: {"headline": "...", "bullets": ["..."], "figure_claim_ids": ["..."]}."""
+
+WRITER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "headline": {"type": "string"},
+        "bullets": {"type": "array", "items": {"type": "string"}},
+        "figure_claim_ids": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["headline", "bullets"],
+}
 
 PLANNER_SCHEMA = {
     "type": "object",
@@ -123,10 +152,13 @@ def needs_research_step(provider: ResearchProvider, llm: LLMClient, index: Sourc
     return step
 
 
-def planner_step(llm: LLMClient, brief: str, index: SourceIndex):
+def planner_step(llm: LLMClient, brief: str, index: SourceIndex, n_slides: int = 8):
     def step(ir: DeckIR) -> DeckIR:
         research = index.corpus()
-        user = f"BRIEF:\n{brief}\n\nRESEARCH:\n{research}" if research else f"BRIEF:\n{brief}"
+        base = f"BRIEF:\n{brief}\n\nRESEARCH:\n{research}" if research else f"BRIEF:\n{brief}"
+        user = (f"{base}\n\nThe deck should be about {n_slides} slides — scale the number of "
+                f"sections and supporting points to fill that, and set each node's \"slide\" to "
+                f"a number from 1 to {n_slides}.")
         out = llm.complete_tool(PLANNER_SYSTEM, user, PLANNER_SCHEMA)
         ir.nodes += [ArgumentNode(**n) for n in out.get("nodes", []) if isinstance(n, dict)]
         ir.edges += [Edge(**e) for e in out.get("edges", []) if isinstance(e, dict)]
@@ -138,7 +170,10 @@ def planner_step(llm: LLMClient, brief: str, index: SourceIndex):
 def claims_step(llm: LLMClient, index: SourceIndex):
     def step(ir: DeckIR) -> DeckIR:
         outline = "\n".join(f"[{n.id}] {n.kind}: {n.text}" for n in ir.nodes)
-        out = llm.complete_tool(CLAIMS_SYSTEM, f"MATERIAL:\n{index.corpus()}\n\nOUTLINE:\n{outline}", CLAIMS_SCHEMA)
+        # a full ledger of every figure is a large payload -- give it room so the tool JSON
+        # isn't truncated (truncation parses to {} and silently yields zero claims).
+        out = llm.complete_tool(CLAIMS_SYSTEM, f"MATERIAL:\n{index.corpus()}\n\nOUTLINE:\n{outline}",
+                                CLAIMS_SCHEMA, max_tokens=16384)
         for raw in out.get("claims", []):
             if not isinstance(raw, dict):
                 continue
@@ -152,28 +187,85 @@ def claims_step(llm: LLMClient, index: SourceIndex):
     return step
 
 
+_LEAD_RANK = {"thesis": 5, "section": 4, "recommendation": 3, "point": 2, "evidence": 1}
+
+
+def _absorb_into(ir: DeckIR, drop_id: str, lead_id: str) -> None:
+    """Remove a node but keep the graph connected: re-point its edges onto the slide's lead,
+    so whatever it supported (or was supported by) still ties in -- no orphans, no broken
+    promise/payoff. Self-loops and duplicates from the re-point are dropped."""
+    seen: set[tuple] = set()
+    edges = []
+    for e in ir.edges:
+        src = lead_id if e.src == drop_id else e.src
+        dst = lead_id if e.dst == drop_id else e.dst
+        if src != dst and (src, dst, e.relation) not in seen:
+            seen.add((src, dst, e.relation))
+            edges.append(Edge(src=src, dst=dst, relation=e.relation))
+    ir.edges = edges
+    ir.nodes = [n for n in ir.nodes if n.id != drop_id]
+
+
+def slide_writer_step(llm: LLMClient, index: SourceIndex, slide_no: int):
+    """Detail-phase writer: turn one slide's skeleton point(s) into a real slide -- a sharp
+    headline, connected supporting bullets, and the ledger figures worth showing. The result
+    is gated like everything else, and numbers stay in claims so the renderer can't invent any."""
+    def step(ir: DeckIR) -> DeckIR:
+        slide_nodes = [n for n in ir.nodes if n.slide == slide_no]
+        if not slide_nodes:
+            return ir
+        lead = max(slide_nodes, key=lambda n: _LEAD_RANK.get(n.kind, 0))
+        available = list(dict.fromkeys(cid for n in slide_nodes for cid in n.claim_ids))
+        avail_set = set(available)
+        thesis = next((n.text for n in ir.nodes if n.kind == "thesis"), "")
+        figures = "\n".join(f"- {c.id}: {c.metric} {c.period} = {c.value} {c.unit}"
+                            for c in ir.claims if c.id in avail_set) or "(none)"
+        points = "\n".join(f"- {n.text}" for n in slide_nodes)
+        user = (f"DECK THESIS: {thesis}\n\nSLIDE {slide_no} CURRENT POINT(S):\n{points}\n\n"
+                f"AVAILABLE FIGURES (reference by id):\n{figures}\n\nRESEARCH:\n{index.corpus()}")
+        out = llm.complete_tool(WRITER_SYSTEM, user, WRITER_SCHEMA, max_tokens=2048)
+
+        for n in [n for n in slide_nodes if n.id != lead.id]:  # fold old points into the lead
+            _absorb_into(ir, n.id, lead.id)
+        if lead.kind != "section":  # keep section-divider titles -- they're structural
+            lead.text = out.get("headline") or lead.text
+        chosen = [cid for cid in out.get("figure_claim_ids", []) if cid in avail_set]
+        lead.claim_ids = list(dict.fromkeys(chosen)) or available[:3]  # don't drop the figures
+        bullets = [b for b in out.get("bullets", []) if isinstance(b, str) and b.strip()][:5]
+        for i, text in enumerate(bullets):
+            bid = f"s{slide_no}_b{i}"
+            ir.nodes.append(ArgumentNode(id=bid, kind="evidence", text=text, slide=slide_no))
+            ir.edges.append(Edge(src=bid, dst=lead.id, relation="supports"))
+        return ir
+
+    return step
+
+
 def finance_steps(llm: LLMClient, provider: ResearchProvider, brief: str, data: str,
                   n_slides: int, observer: Callable[[dict], None] | None = None,
                   seed_queries: int = 3, needs_queries: int = 5,
                   research_llm: LLMClient | None = None, planner_llm: LLMClient | None = None,
-                  claims_llm: LLMClient | None = None) -> dict[str, list]:
+                  claims_llm: LLMClient | None = None, writer_llm: LLMClient | None = None,
+                  ) -> dict[str, list]:
     """Steps for the standard finance process, ready for `build_finance_phases`.
 
     The Source Index is created here, seeded with user data (authoritative), and shared
     across the steps via closure. `observer` streams research events to the live UI;
     `seed_queries`/`needs_queries` set how many queries each research phase issues. Each
-    step can run a different model -- pass `research_llm`/`planner_llm`/`claims_llm` to
-    override the base `llm` (e.g. cheap research, stronger claim extraction)."""
+    step can run a different model -- pass `research_llm`/`planner_llm`/`claims_llm`/`writer_llm`
+    to override the base `llm` (e.g. cheap research, stronger claim extraction/writing)."""
     research_llm = research_llm or llm
     planner_llm = planner_llm or llm
     claims_llm = claims_llm or llm
+    writer_llm = writer_llm or llm
     index = SourceIndex()
     index.add_user_data(data)
     return {
         "intake": [seed_research_step(provider, research_llm, brief, index, k=seed_queries, observer=observer)],
-        "structure": [planner_step(planner_llm, brief, index)],
+        "structure": [planner_step(planner_llm, brief, index, n_slides)],
         "expand": [needs_research_step(provider, research_llm, index, k=needs_queries, observer=observer),
                    claims_step(claims_llm, index)],
-        "detail": [lambda ir: ir] * n_slides,  # one checkpoint per slide
+        # one writer per slide -> each closes (and is gated as) a real, detailed slide
+        "detail": [slide_writer_step(writer_llm, index, i) for i in range(1, n_slides + 1)],
         "finalize": [],
     }

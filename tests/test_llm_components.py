@@ -97,6 +97,14 @@ def test_apply_patch_ignores_invalid_kind():
     assert patched.node("rec").kind == "recommendation"  # unchanged; invalid kind rejected
 
 
+def test_patch_tolerates_wrong_typed_fields():
+    from lighthouse.agent.reviser import summarize_patch
+    bad = {"set_values": "rev_fy24=999", "set_text": "x", "add_nodes": "nope", "drop_claims": "abc"}
+    assert summarize_patch(bad) == []                  # no .items()/iteration crash
+    patched = apply_patch(build_gold_deck(), bad)      # applies nothing, doesn't raise
+    assert patched.claim("rev_fy24").value == 128_000_000
+
+
 def test_apply_patch_skips_malformed_entries_without_crashing():
     deck = build_gold_deck()
     patched = apply_patch(deck, {"add_nodes": [
@@ -144,6 +152,38 @@ def test_critic_and_judge_skip_empty_deck_without_calling_llm():
     assert LLMCritic(fake)(DeckIR(title="x"), "intake") == []
     assert LLMJudge(fake).score(DeckIR(title="x")) == 0.0
     assert fake.calls == []
+
+
+def test_critic_focus_slide_scopes_prompt_to_one_slide():
+    # detail-phase critique should only see the focused slide's nodes, not the whole deck
+    fake = FakeLLM([{"findings": []}])
+    LLMCritic(fake)(build_gold_deck(), "detail", focus_slide=3)
+    _, user = fake.calls[0]
+    assert "ONLY slide 3" in user
+    assert "pt_revenue" in user                 # the slide-3 node is present
+    assert "sec_risks" not in user and "rec" not in user  # other slides excluded
+
+
+def test_critic_focus_slide_with_no_nodes_skips_llm():
+    fake = FakeLLM([])  # would IndexError if the LLM were called
+    assert LLMCritic(fake)(build_gold_deck(), "detail", focus_slide=99) == []
+    assert fake.calls == []
+
+
+def test_complete_tool_raises_on_truncated_output():
+    import pytest
+
+    from lighthouse.llm import LLMClient
+
+    class _Resp:
+        stop_reason = "max_tokens"
+        content = []
+
+    client = LLMClient(api_key="test")
+    client._ensure_client = lambda: type("C", (), {
+        "messages": type("M", (), {"create": staticmethod(lambda **kw: _Resp())})()})()
+    with pytest.raises(ValueError, match="truncated at max_tokens"):
+        client.complete_tool("sys", "user", {"type": "object"})
 
 
 def test_critic_findings_become_violations():

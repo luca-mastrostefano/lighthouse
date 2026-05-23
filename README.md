@@ -30,7 +30,9 @@ data → IR (claims ledger + argument graph) → VERIFY (formal gate) → govern
   *hard==0 AND judge plateau AND budget*.
 - **Soft judge**: scores the un-formalizable layer (narrative quality) — the gate is
   necessary, not sufficient.
-- **Render** (`lighthouse/render/`): every figure is pulled from the ledger by claim id.
+- **Render** (`lighthouse/render/`): the verified IR is projected to `SlideSpec`s, then a
+  PptxGenJS (Node) backend styles them into a themed deck; every figure is pulled from the
+  ledger by claim id, so the renderer never restates a number.
 - **Research** (`lighthouse/research/`): a `SourceIndex` and a pluggable `ResearchProvider`
   (default: Anthropic web search). Research informs the structure and fills the plan's
   information needs; user data stays authoritative and web results complement it. Every
@@ -40,6 +42,7 @@ data → IR (claims ledger + argument graph) → VERIFY (formal gate) → govern
 
 ```bash
 python -m venv .venv && .venv/bin/pip install -e ".[dev]"
+npm install   # rendering uses the PptxGenJS (Node) backend; needs Node 18+
 
 # verify a clean deck and render it  (deterministic, no API key)
 python -m lighthouse.cli --ir examples/acme_deck.json --out deck.pptx

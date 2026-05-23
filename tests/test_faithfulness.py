@@ -7,9 +7,23 @@ from tests.fixtures.gold import build_gold_deck
 
 
 def test_magnitude_parsing():
-    assert _magnitudes("Total revenue: EUR 120.0M") == [120_000_000]
-    assert _magnitudes("ARR of $1.2bn up from 800M") == [1_200_000_000, 800_000_000]
-    assert _magnitudes("128,500,000 EUR") == [128_500_000]
+    assert 120_000_000 in _magnitudes("Total revenue: EUR 120.0M")
+    m = _magnitudes("ARR of $1.2bn up from 800M")
+    assert 1_200_000_000 in m and 800_000_000 in m
+    assert 128_500_000 in _magnitudes("128,500,000 EUR")
+
+
+def test_unit_word_and_energy_scales():
+    assert 1.8699e12 in _magnitudes("Market size USD 1,869.9 billion by 2030")
+    assert 5e11 in _magnitudes("aiming for over 500 GWh capacity by 2030")
+    assert 3e12 in _magnitudes("demand expected to reach more than 3 TWh in 2030")
+    assert -0.13 in _magnitudes("$84/kWh (2025, -13% YoY)")          # explicit negative %
+    assert -0.2 in _magnitudes("Battery prices fell 20% in 2024")    # sign-agnostic %
+
+
+def test_ratio_phrases():
+    assert any(abs(x - 1 / 9) < 1e-6 for x in _magnitudes("~1 in 9 cars"))
+    assert 0.25 in _magnitudes("Europe ~1 in 4 cars electric by 2030")
 
 
 def test_percentage_span_matches_ratio_claim():

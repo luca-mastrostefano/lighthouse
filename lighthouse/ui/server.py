@@ -81,6 +81,7 @@ class RunRequest(BaseModel):
     research_model: str = ""
     planner_model: str = ""
     claims_model: str = ""
+    writer_model: str = ""
     critic_model: str = ""
     reviser_model: str = ""
     judge_model: str = ""
@@ -144,7 +145,7 @@ def _worker(req: RunRequest, emit) -> None:
         DECISION["choice"] = "stop"
         DECISION["event"].clear()
         observer({"type": "awaiting_decision", "phase": phase, "blocking": blocking})
-        DECISION["event"].wait(timeout=300)  # 5-min fallback -> stop, so it can't hang forever
+        DECISION["event"].wait(timeout=1800)  # 30-min fallback -> stop, so it can't hang forever
         return DECISION["choice"]
 
     try:
@@ -165,6 +166,7 @@ def _worker(req: RunRequest, emit) -> None:
                 emit({"type": "error", "message": "ANTHROPIC_API_KEY is not set."})
                 return
             planner_llm, claims_llm = client(req.planner_model), client(req.claims_model)
+            writer_llm = client(req.writer_model)
             provider = (NullResearchProvider() if req.no_research
                         else AnthropicWebSearchProvider(research_llm, max_uses=req.searches_per_query))
             reviser = LLMReviser(client(req.reviser_model), observer=observer)
@@ -176,7 +178,8 @@ def _worker(req: RunRequest, emit) -> None:
                               seed_queries=req.seed_queries, needs_queries=req.needs_queries,
                               research_llm=(None if req.demo else research_llm),
                               planner_llm=(None if req.demo else planner_llm),
-                              claims_llm=(None if req.demo else claims_llm))
+                              claims_llm=(None if req.demo else claims_llm),
+                              writer_llm=(None if req.demo else writer_llm))
         result = Orchestrator(
             build_finance_phases(steps), reviser=reviser, critic=critic, judge=judge,
             max_fix_iterations=req.max_fix, observer=observer, decide=decide,
