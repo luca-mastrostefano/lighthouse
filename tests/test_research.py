@@ -61,8 +61,12 @@ def test_research_sourced_claim_grounds_through_the_process():
     provider = FakeResearchProvider([tam_doc])
     writer = {"headline": "Sharper takeaway", "bullets": ["Point A.", "Point B."], "figure_claim_ids": []}
     blueprint = {"deck_type": "investment memo", "sections": [{"title": "Market", "purpose": "size it"}]}
-    fake = FakeLLM([{"queries": ["market size"]}, blueprint, PLANNER_OUT, {"queries": ["tam"]}, CLAIMS_OUT,
-                    *([writer] * 4)])  # seed, blueprint, planner, needs, claims, + one writer per slide
+    narration = {"titles": [{"slide": 1, "title": "AcmeCo compounds durably"},
+                            {"slide": 2, "title": "Large market opportunity"},
+                            {"slide": 3, "title": "Concentration risks remain"},
+                            {"slide": 4, "title": "Increase the position"}]}
+    fake = FakeLLM([{"queries": ["market size"]}, blueprint, PLANNER_OUT, narration,
+                    {"queries": ["tam"]}, CLAIMS_OUT, *([writer] * 4)])  # +narration in structure
 
     steps = finance_steps(fake, provider, brief="Assess AcmeCo.", data="", n_slides=4)
     res = Orchestrator(build_finance_phases(steps), reviser=lambda ir, v: ir).run(DeckIR(title="AcmeCo"))

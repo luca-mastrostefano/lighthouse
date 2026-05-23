@@ -69,16 +69,35 @@ section "title" as the ASSERTION that section makes (a takeaway that moves the s
 not a bare topic label; "purpose" is its one-line role. Aim for about {n} sections to fit a
 ~{n_slides}-slide deck. Always include a Risks section, and end with a recommendation/conclusion.
 Read in order, the section titles should narrate the argument.
-Return ONLY JSON: {{"deck_type": "...", "sections": [{{"title": "...", "purpose": "..."}}]}}."""
+Give each section a "slides" budget (how many slides it spans): the section budgets plus one
+thesis slide and one recommendation slide must sum to EXACTLY {n_slides}.
+Return ONLY JSON: {{"deck_type": "...", "sections": [{{"title": "...", "purpose": "...", "slides": <int>}}]}}."""
 
 BLUEPRINT_SCHEMA = {
     "type": "object",
     "properties": {
         "deck_type": {"type": "string"},
         "sections": {"type": "array", "items": {"type": "object", "properties": {
-            "title": {"type": "string"}, "purpose": {"type": "string"}}, "required": ["title"]}},
+            "title": {"type": "string"}, "purpose": {"type": "string"},
+            "slides": {"type": "integer"}}, "required": ["title"]}},
     },
     "required": ["deck_type", "sections"],
+}
+
+NARRATION_SYSTEM = """You title an investment deck so the slide titles, read top to bottom,
+narrate ONE story: opening → evidence → tension → conclusion. Given the deck thesis and each
+slide's current title, rewrite EACH title as a sharp ASSERTION (the slide's takeaway): at most
+~10 words, NO figures, percentages, money amounts, or dates, each following from the previous
+and setting up the next. Even section slides get an assertion, not a topic label. Keep the
+recommendation slide's title as the recommendation, and keep any risks section's title
+containing the word "risks". Return ONLY JSON: {"titles": [{"slide": <int>, "title": "..."}]}."""
+
+NARRATION_SCHEMA = {
+    "type": "object",
+    "properties": {"titles": {"type": "array", "items": {"type": "object", "properties": {
+        "slide": {"type": "integer"}, "title": {"type": "string"}},
+        "required": ["slide", "title"]}}},
+    "required": ["titles"],
 }
 
 WRITER_SYSTEM = """You are building ONE slide of an investment deck. Its TITLE is already fixed
@@ -209,15 +228,17 @@ def planner_step(llm: LLMClient, brief: str, index: SourceIndex, n_slides: int =
         research = index.corpus()
         base = f"BRIEF:\n{brief}\n\nRESEARCH:\n{research}" if research else f"BRIEF:\n{brief}"
         arch = ""
-        if blueprint and blueprint.get("sections"):  # follow the proposed architecture
-            lines = "\n".join(f"- {s.get('title')}: {s.get('purpose', '')}" for s in blueprint["sections"])
+        if blueprint and blueprint.get("sections"):  # follow the proposed architecture + budget
+            lines = "\n".join(f"- {s.get('title')} ({s.get('slides', '?')} slides): {s.get('purpose', '')}"
+                              for s in blueprint["sections"])
             arch = (f"\n\nPROPOSED ARCHITECTURE ({blueprint.get('deck_type', 'deck')}) — follow this "
-                    f"section arc in order:\n{lines}\nThe slide titles, read top to bottom, must "
-                    f"narrate this analysis as it unfolds (the 'ghost-deck' test): each title an "
-                    f"assertion that follows from the previous and sets up the next.")
-        user = (f"{base}\n\nThe deck should be about {n_slides} slides — scale the number of "
-                f"sections and supporting points to fill that, and set each node's \"slide\" to "
-                f"a number from 1 to {n_slides}.{arch}")
+                    f"section arc in order, giving each section the indicated number of slides (plus "
+                    f"a thesis slide and a recommendation slide):\n{lines}\nThe slide titles, read top "
+                    f"to bottom, must narrate the analysis as it unfolds (the 'ghost-deck' test): each "
+                    f"an assertion that follows from the previous and sets up the next.")
+        user = (f"{base}\n\nThe deck spans EXACTLY {n_slides} slides — expand the sections into enough "
+                f"point-slides to fill all {n_slides}, set each node's \"slide\" to a number from 1 to "
+                f"{n_slides}, and make sure EVERY slide 1..{n_slides} has a lead node.{arch}")
         out = llm.complete_tool(PLANNER_SYSTEM, user, PLANNER_SCHEMA, max_tokens=8192)  # scales with slides
         ir.nodes += [ArgumentNode(**n) for n in out.get("nodes", []) if isinstance(n, dict)]
         ir.edges += [Edge(**e) for e in out.get("edges", []) if isinstance(e, dict)]
@@ -263,6 +284,36 @@ def _absorb_into(ir: DeckIR, drop_id: str, lead_id: str) -> None:
             edges.append(Edge(src=src, dst=dst, relation=e.relation))
     ir.edges = edges
     ir.nodes = [n for n in ir.nodes if n.id != drop_id]
+
+
+def narration_step(llm: LLMClient, observer=None):
+    """Rewrite every slide's title into one coherent assertion sequence (the 'ghost deck'),
+    seeing all titles at once -- the reliable place to make the titles narrate, since the
+    planner (juggling structure) under-delivers on them. Titles are then final; the writer
+    fills evidence beneath them. Emits the final title sequence for the UI."""
+    def step(ir: DeckIR) -> DeckIR:
+        by_slide: dict[int, list] = {}
+        for n in ir.nodes:
+            if n.slide is not None:
+                by_slide.setdefault(n.slide, []).append(n)
+        if not by_slide:
+            return ir
+        leads = {s: max(ns, key=lambda n: _LEAD_RANK.get(n.kind, 0)) for s, ns in by_slide.items()}
+        thesis = next((n.text for n in ir.nodes if n.kind == "thesis"), "")
+        current = "\n".join(f"slide {s}: {leads[s].text}" for s in sorted(leads))
+        out = llm.complete_tool(NARRATION_SYSTEM, f"THESIS: {thesis}\n\nCURRENT TITLES:\n{current}",
+                                NARRATION_SCHEMA, max_tokens=2048)
+        for t in out.get("titles", []):
+            if isinstance(t, dict) and t.get("slide") in leads and (t.get("title") or "").strip():
+                leads[t["slide"]].text = t["title"].strip()
+        for lead in leads.values():  # titles are final -- lock them against later reviser edits
+            lead.locked = True
+        if observer is not None:  # the final 'ghost deck' -- titles in order, for the UI
+            observer({"type": "narration", "phase": "structure",
+                      "titles": [{"slide": s, "title": leads[s].text} for s in sorted(leads)]})
+        return ir
+
+    return step
 
 
 def slide_writer_step(llm: LLMClient, index: SourceIndex, slide_no: int, blueprint: dict | None = None):
@@ -327,7 +378,8 @@ def finance_steps(llm: LLMClient, provider: ResearchProvider, brief: str, data: 
     return {
         "intake": [seed_research_step(provider, research_llm, brief, index, k=seed_queries, observer=observer)],
         "structure": [blueprint_step(planner_llm, brief, index, n_slides, blueprint, observer=observer),
-                      planner_step(planner_llm, brief, index, n_slides, blueprint)],
+                      planner_step(planner_llm, brief, index, n_slides, blueprint),
+                      narration_step(planner_llm, observer=observer)],  # make the title sequence narrate
         "expand": [needs_research_step(provider, research_llm, index, k=needs_queries, observer=observer),
                    claims_step(claims_llm, index)],
         # one writer per slide -> each closes (and is gated as) a real, detailed slide

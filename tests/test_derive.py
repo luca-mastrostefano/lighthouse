@@ -16,6 +16,14 @@ BLUEPRINT_OUT = {"deck_type": "investment memo", "sections": [
     {"title": "Risks", "purpose": "key downside risks"},
 ]}
 
+NARRATION_OUT = {"titles": [  # rewrites each slide's lead title into the narrating sequence
+    {"slide": 1, "title": "AcmeCo is a durable compounder"},
+    {"slide": 2, "title": "Financials show steady growth"},
+    {"slide": 3, "title": "Revenue compounds steadily"},
+    {"slide": 4, "title": "Concentration risks temper the case"},
+    {"slide": 5, "title": "Keep investing in the core"},
+]}
+
 PLANNER_OUT = {
     "nodes": [
         {"id": "thesis", "kind": "thesis", "text": "AcmeCo is on a durable growth trajectory.", "slide": 1},
@@ -57,11 +65,11 @@ def _writer(*figure_ids):
 
 
 def test_generated_deck_runs_process_to_clean_completion():
-    # call order: seed, blueprint, planner, needs, claims, then one slide writer per slide (5)
-    # writer for the revenue slide keeps the planner's title and picks its figures
+    # call order: seed, blueprint, planner, narration, needs, claims, then 1 writer per slide (5)
     writers = [_writer(), _writer(), _writer("rev_fy24", "rev_fy23", "rev_growth_fy24"),
                _writer(), _writer()]
-    fake = FakeLLM([SEED_QUERIES, BLUEPRINT_OUT, PLANNER_OUT, NEEDS_QUERIES, CLAIMS_OUT, *writers])
+    fake = FakeLLM([SEED_QUERIES, BLUEPRINT_OUT, PLANNER_OUT, NARRATION_OUT,
+                    NEEDS_QUERIES, CLAIMS_OUT, *writers])
     provider = FakeResearchProvider()  # no extra docs; claims ground in user data
     steps = finance_steps(fake, provider, brief="Assess AcmeCo for investment.",
                           data="FY23 EUR 120M, FY24 EUR 128M", n_slides=5)
@@ -70,11 +78,11 @@ def test_generated_deck_runs_process_to_clean_completion():
 
     assert res.status == "completed"
     assert hard_count(run_all(res.ir)) == 0
-    assert len(fake.calls) == 10  # seed, blueprint, planner, needs, claims, + 5 slide writers
+    assert len(fake.calls) == 11  # seed, blueprint, planner, narration, needs, claims, + 5 writers
     assert provider.queries  # research steps actually ran
-    # the planner's title stays; the writer adds evidence beneath it and keeps the figures
+    # narration set the slide title; the writer keeps it and adds evidence + figures beneath
     rev = res.ir.node("pt_revenue")
-    assert rev.text == "Revenue grew 6.7% YoY."  # planner's title, not rewritten by the writer
+    assert rev.text == "Revenue compounds steadily"  # the narration-authored title, kept by the writer
     assert sum(1 for n in res.ir.nodes if n.kind == "evidence" and n.slide == 3) == 2
     # the generated ledger still flows through to renderable, ledger-tied slides
     figs = [f for s in build_slides(res.ir) for f in s.figures]

@@ -73,7 +73,9 @@ def apply_patch(ir: DeckIR, patch: dict) -> DeckIR:
             pass  # ignore unknown ids / non-numeric values
     for nid, text in _as_dict(patch.get("set_text")).items():
         try:
-            ir.node(nid).text = text
+            node = ir.node(nid)
+            if not node.locked:  # a locked title is final -- never rewrite it
+                node.text = text
         except KeyError:
             pass
     for nid, kind in _as_dict(patch.get("set_kind")).items():

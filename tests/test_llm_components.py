@@ -73,6 +73,15 @@ def test_reviser_only_sends_relevant_context():
     assert ctx["edges"]  # full outline included so structural fixes have context
 
 
+def test_apply_patch_never_rewrites_a_locked_title():
+    deck = build_gold_deck()
+    deck.node("thesis").locked = True  # finalized title (set by narration)
+    original = deck.node("thesis").text
+    patched = apply_patch(deck, {"set_text": {"thesis": "Reviser-mangled title", "pt_revenue": "ok"}})
+    assert patched.node("thesis").text == original          # locked title preserved
+    assert patched.node("pt_revenue").text == "ok"          # unlocked node still editable
+
+
 def test_apply_patch_adds_edge_to_fix_unsupported_recommendation():
     deck = build_gold_deck()
     deck.edges = [e for e in deck.edges if e.dst != "rec"]  # recommendation now unsupported

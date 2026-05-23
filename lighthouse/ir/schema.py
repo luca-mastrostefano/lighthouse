@@ -52,6 +52,7 @@ class ArgumentNode(BaseModel):
     text: str
     slide: int | None = None
     claim_ids: list[str] = Field(default_factory=list)  # claims asserted here
+    locked: bool = False  # a finalized slide title -- the reviser must not rewrite it
 
 
 class Edge(BaseModel):

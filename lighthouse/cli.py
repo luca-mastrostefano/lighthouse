@@ -77,7 +77,8 @@ def _generate(args) -> int:
 
     provider = NullResearchProvider() if args.no_research else AnthropicWebSearchProvider(llm)
     observer = fan_out(console_logger(), jsonl_logger(args.log) if args.log else None)
-    steps = finance_steps(llm, provider, brief, data, n_slides=args.slides, observer=observer)
+    # --slides is the TOTAL count; the renderer adds a cover, so plan one fewer content slide
+    steps = finance_steps(llm, provider, brief, data, n_slides=max(2, args.slides - 1), observer=observer)
     orchestrator = Orchestrator(
         build_finance_phases(steps),
         reviser=LLMReviser(llm),

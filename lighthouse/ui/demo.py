@@ -47,10 +47,18 @@ _BLUEPRINT = {"deck_type": "investment memo", "sections": [
     {"title": "Risks", "purpose": "supply-chain and demand risks"},
 ]}
 
+_NARRATION = {"titles": [
+    {"slide": 1, "title": "Take selective EV exposure"},
+    {"slide": 2, "title": "EV demand is accelerating"},
+    {"slide": 3, "title": "Supply-chain risks concentrate in China"},
+    {"slide": 4, "title": "Take risk-managed EV exposure"},
+]}
+
 _SCRIPT = [
     {"queries": ["global EV market size and growth"]},  # seed (complete_json)
     _BLUEPRINT,                                          # blueprint (complete_tool)
     _PLANNER,                                            # planner (complete_tool)
+    _NARRATION,                                          # narration (complete_tool)
     {"queries": ["EV unit sales 2024 and 2030 forecast"]},  # needs (complete_json)
     _CLAIMS,                                             # claims (complete_tool)
 ]

@@ -104,6 +104,7 @@ for (const s of data.slides) {
       slide.addText(c.display, {
         x: colX + 0.22, y: y + 0.12, w: colW - 0.44, h: cardH * 0.55,
         fontSize: 23, bold: true, color: T.accent, fontFace: T.font, margin: 0, valign: "bottom",
+        fit: "shrink",  // never let a long value spill out of the card
       });
       slide.addText(c.label, {
         x: colX + 0.22, y: y + cardH * 0.6, w: colW - 0.44, h: cardH * 0.35,

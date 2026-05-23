@@ -182,7 +182,8 @@ def _worker(req: RunRequest, emit) -> None:
             judge = LLMJudge(client(req.judge_model))
             llm = research_llm  # base/default for finance_steps
 
-        steps = finance_steps(llm, provider, req.brief, req.data, req.slides, observer=observer,
+        content_slides = max(2, req.slides - 1)  # req.slides is TOTAL; the renderer adds the cover
+        steps = finance_steps(llm, provider, req.brief, req.data, content_slides, observer=observer,
                               seed_queries=req.seed_queries, needs_queries=req.needs_queries,
                               research_llm=(None if req.demo else research_llm),
                               planner_llm=(None if req.demo else planner_llm),

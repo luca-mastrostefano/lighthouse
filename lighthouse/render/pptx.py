@@ -22,7 +22,16 @@ _RENDERER = Path(__file__).parent / "render.mjs"
 def _format_value(value: float, unit: str) -> str:
     if unit in ("ratio", "%"):
         return f"{value * 100:.1f}%"
-    return f"{value:,.0f} {unit}"
+    a = abs(value)  # abbreviate big numbers so a card value (e.g. 20.7M) doesn't overflow
+    if a >= 1e9:
+        num = f"{value / 1e9:.1f}B"
+    elif a >= 1e6:
+        num = f"{value / 1e6:.1f}M"
+    elif a >= 1e4:
+        num = f"{value / 1e3:.1f}K"
+    else:
+        num = f"{value:,.0f}"
+    return f"{num} {unit}"
 
 
 def _build_chart(unit: str, figs: list[Figure]) -> dict:

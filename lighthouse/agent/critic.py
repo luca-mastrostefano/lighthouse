@@ -31,6 +31,8 @@ Every figure in this deck is grounded and arithmetic-checked by a separate FORMA
 NOT raise findings about whether a number is sourced, verifiable, or numerically correct, and
 do NOT recompute arithmetic -- that is the gate's job, not yours. Judge only what a gate
 cannot see: clarity, flow, redundancy, on-message-ness, and logical contradictions.
+Slide TITLES are finalized separately and are not yours to change -- do NOT raise findings
+about a title's wording; critique the bullets and the argument beneath it.
 
 At the 'structure' stage you are reviewing an OUTLINE whose figures are placeholders that
 get researched and grounded later -- do NOT raise 'hard' findings about specific numbers,
