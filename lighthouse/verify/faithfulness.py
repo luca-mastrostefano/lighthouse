@@ -13,6 +13,7 @@ the numeric constraint, and assumptions carry no source figure.
 from __future__ import annotations
 
 import re
+from typing import Callable
 
 from lighthouse.ir import DeckIR
 from lighthouse.verify.base import Violation
@@ -26,15 +27,19 @@ _SCALES = {
 }
 # common spelled-out fractions: a claim stored as 0.667 should match "two-thirds" in prose
 _FRACTIONS = {
-    "half": 0.5, "third": 1 / 3, "two-thirds": 2 / 3, "two thirds": 2 / 3, "third": 1 / 3,
+    "half": 0.5, "third": 1 / 3, "two-thirds": 2 / 3, "two thirds": 2 / 3,
     "quarter": 0.25, "three-quarters": 0.75, "three quarters": 0.75,
     "fifth": 0.2, "two-fifths": 0.4, "three-fifths": 0.6, "four-fifths": 0.8,
+    "tenth": 0.1, "two-tenths": 0.2, "three-tenths": 0.3, "four-tenths": 0.4,
+    "five-tenths": 0.5, "six-tenths": 0.6, "seven-tenths": 0.7, "eight-tenths": 0.8,
+    "nine-tenths": 0.9,
 }
 # (?![a-z]) stops a scale letter from matching inside a word ("b" of "by"); longer words
 # come first in the alternation so they win over the single-letter suffixes.
 _NUMBER = re.compile(
     r"(-?\d[\d,]*(?:\.\d+)?)"
-    r"(?:\s*(trillion|billion|million|thousand|twh|gwh|mwh|kwh|bn|mn|[kmb]|%)(?![a-z]))?",
+    # allow a +/~ qualifier between the number and its scale, e.g. "2.5+ million", "~3 billion"
+    r"(?:[\s+~]*(trillion|billion|million|thousand|twh|gwh|mwh|kwh|bn|mn|[kmb]|%)(?![a-z]))?",
     re.IGNORECASE,
 )
 
@@ -63,6 +68,17 @@ def _magnitudes(span: str) -> list[float]:
     for a, b in re.findall(r"(\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?)\s*%", span):
         mid = (float(a) + float(b)) / 2
         out += [mid, -mid, mid / 100, -mid / 100]
+    # "9 percentage points" / "9pp" / "9 ppt" -> a ratio of 0.09 (and the raw 9)
+    for m in re.findall(r"(\d[\d,]*(?:\.\d+)?)\s*(?:percentage points?|ppt|pp|p\.p\.)(?![a-z])", span, re.I):
+        v = float(m.replace(",", ""))
+        out += [v, -v, v / 100, -v / 100]
+    # "20-21 million" / "20 to 21 billion": endpoints and midpoint, all scaled to base units
+    for a, b, scale in re.findall(
+        r"(\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?)\s*"
+        r"(trillion|billion|million|thousand|bn|mn|[kmb]|twh|gwh|mwh|kwh)(?![a-z])", span, re.I):
+        mult = _SCALES.get(scale.lower(), 1)
+        lo, hi = float(a) * mult, float(b) * mult
+        out += [lo, hi, (lo + hi) / 2]
     low = span.lower()
     for phrase, val in _FRACTIONS.items():  # spelled-out fractions ("two-thirds" -> 0.667)
         if phrase in low:
@@ -73,6 +89,40 @@ def _magnitudes(span: str) -> list[float]:
 def _appears(value: float, magnitudes: list[float]) -> bool:
     tol = REL_TOL * max(abs(value), 1.0)
     return any(abs(m - value) <= tol for m in magnitudes)
+
+
+# Optional LLM fallback, consulted ONLY for claims the deterministic parser flags. The regex
+# can't anticipate every way prose writes a number ("9 percentage points", "20+ million",
+# currency-in-words); this lets a model adjudicate those residual cases. None -> regex only
+# (the default, used in tests and offline runs).
+_confirm: Callable[[str, float, str], bool] | None = None
+
+
+def set_confirmer(fn: Callable[[str, float, str], bool] | None) -> None:
+    global _confirm
+    _confirm = fn
+
+
+def llm_confirmer(llm) -> Callable[[str, float, str], bool]:
+    """A cached confirmer backed by an LLM, ready for `set_confirmer`. Answers, for a flagged
+    claim, whether the cited span reasonably supports the value despite odd phrasing."""
+    cache: dict[tuple, bool] = {}
+    schema = {"type": "object", "properties": {"supported": {"type": "boolean"}}, "required": ["supported"]}
+    system = ("Does the SOURCE span support the VALUE? The value may be expressed differently in "
+              "the span -- in words, a range, percentage points, scaled units (M/bn), or rounded. "
+              "Answer only whether the span reasonably supports that value.")
+
+    def confirm(span: str, value: float, metric: str) -> bool:
+        key = (span, value)
+        if key not in cache:
+            try:
+                out = llm.complete_tool(system, f"VALUE: {value:g} ({metric})\nSPAN: {span}", schema, max_tokens=64)
+                cache[key] = bool(out.get("supported"))
+            except Exception:
+                cache[key] = False  # if the fallback errors, keep the parser's flag
+        return cache[key]
+
+    return confirm
 
 
 class SourceFaithfulness:
@@ -89,6 +139,8 @@ class SourceFaithfulness:
             if c.source_ref is None or c.source_ref.kind not in ("user_doc", "live_data"):
                 continue
             if not _appears(c.value, _magnitudes(c.source_ref.span)):
+                if _confirm is not None and _confirm(c.source_ref.span, c.value, c.metric):
+                    continue  # LLM fallback confirms the span supports this value -> not a violation
                 out.append(
                     Violation(
                         self.name,

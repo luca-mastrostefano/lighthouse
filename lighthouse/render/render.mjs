@@ -45,8 +45,8 @@ const PAGE_W = 13.333, M = 0.6, BODY_Y = 1.75, BODY_H = 5.1;
 for (const s of data.slides) {
   const slide = pres.addSlide({ masterName: "CONTENT" });
   slide.addText(s.title, {
-    x: M, y: 0.45, w: PAGE_W - 2 * M, h: 0.95, fontSize: 26, bold: true,
-    color: T.ink, fontFace: T.font, valign: "top",
+    x: M, y: 0.4, w: PAGE_W - 2 * M, h: 1.0, fontSize: 26, bold: true,
+    color: T.ink, fontFace: T.font, valign: "top", fit: "shrink",  // never overflow the slide
   });
   slide.addShape(pres.ShapeType.line, {
     x: M, y: 1.5, w: PAGE_W - 2 * M, h: 0, line: { color: T.rule, width: 1 },
@@ -62,7 +62,8 @@ for (const s of data.slides) {
         text: b,
         options: { bullet: { code: "2022", indent: 14 }, breakLine: true, paraSpaceAfter: 12 },
       })),
-      { x: M, y: BODY_Y, w: bulletW, h: BODY_H, fontSize: 15, color: T.ink, fontFace: T.font, valign: "top" },
+      { x: M, y: BODY_Y, w: bulletW, h: BODY_H, fontSize: 15, color: T.ink, fontFace: T.font,
+        valign: "top", fit: "shrink" },  // shrink rather than overflow if bullets run long
     );
   }
 

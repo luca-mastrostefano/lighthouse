@@ -145,6 +145,14 @@ def test_loop_converges_via_llm_reviser():
     assert len(fake.calls) == 1  # one targeted repair
 
 
+def test_judge_clamps_score_to_unit_interval():
+    from lighthouse.loop.judge import LLMJudge
+
+    assert LLMJudge(FakeLLM([{"score": 1.7, "rationale": "too generous"}])).score(build_gold_deck()) == 1.0
+    assert LLMJudge(FakeLLM([{"score": -0.5, "rationale": "x"}])).score(build_gold_deck()) == 0.0
+    assert LLMJudge(FakeLLM([{"score": 0.62, "rationale": "x"}])).score(build_gold_deck()) == 0.62
+
+
 def test_critic_and_judge_skip_empty_deck_without_calling_llm():
     from lighthouse.loop.judge import LLMJudge
 
@@ -170,14 +178,37 @@ def test_critic_focus_slide_with_no_nodes_skips_llm():
     assert fake.calls == []
 
 
-def test_complete_tool_raises_on_truncated_output():
+def test_complete_tool_doubles_budget_and_retries_on_truncation():
+    from lighthouse.llm import LLMClient
+
+    class _Trunc:  # output didn't fit
+        stop_reason, content = "max_tokens", []
+
+    class _Tool:
+        type, input = "tool_use", {"ok": True}
+
+    class _Good:
+        stop_reason, content = "end_turn", [_Tool()]
+
+    seq, budgets = [_Trunc(), _Good()], []
+
+    def create(**kw):
+        budgets.append(kw["max_tokens"])
+        return seq[len(budgets) - 1]
+
+    client = LLMClient(api_key="test")
+    client._ensure_client = lambda: type("C", (), {"messages": type("M", (), {"create": staticmethod(create)})()})()
+    assert client.complete_tool("s", "u", {"type": "object"}, max_tokens=4096) == {"ok": True}
+    assert budgets == [4096, 8192]  # doubled after the first truncation, then succeeded
+
+
+def test_complete_tool_raises_if_still_truncated_at_the_cap():
     import pytest
 
     from lighthouse.llm import LLMClient
 
     class _Resp:
-        stop_reason = "max_tokens"
-        content = []
+        stop_reason, content = "max_tokens", []  # always truncated
 
     client = LLMClient(api_key="test")
     client._ensure_client = lambda: type("C", (), {

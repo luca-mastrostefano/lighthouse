@@ -171,6 +171,27 @@ def test_polish_discards_edits_that_would_regress_the_gate():
     assert not [e for e in res.trace if e.event == "polish"]
 
 
+def test_polish_runs_despite_a_preexisting_waived_hard_violation():
+    # deck enters finalize already carrying a hard violation (earlier phase was force-continued);
+    # polish must still improve narrative, discarding only edits that make the gate WORSE.
+    deck = build_gold_deck()
+    deck.claim("rev_fy24").value = 999  # pre-existing hard faithfulness violation
+
+    def text_reviser(ir, findings):  # improves the thesis; never touches claims (no regression)
+        ir = ir.model_copy(deep=True)
+        for v in findings:
+            if v.location == "thesis":
+                ir.node("thesis").text = "AcmeCo will double EBITDA by FY27."
+        return ir
+
+    res = Orchestrator([Phase(name="build", steps=[lambda ir: deck.model_copy(deep=True)],
+                              constraints=[])],
+                       reviser=text_reviser, critic=_quality_critic, judge=_RampJudge()).run(DeckIR(title="x"))
+
+    assert [e for e in res.trace if e.event == "polish"]  # polish ran (didn't break on round 1)
+    assert res.ir.node("thesis").text == "AcmeCo will double EBITDA by FY27."  # narrative improved
+
+
 def test_polish_emits_judge_score_even_when_no_edit_is_kept():
     # the finalize chart was blank when polish couldn't improve; now every round is emitted
     def breaking_reviser(ir, findings):

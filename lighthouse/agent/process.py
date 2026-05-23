@@ -224,8 +224,9 @@ class Orchestrator:
             if not findings:
                 self._emit("polish", "finalize", ir, judge=score, kept=False, reason="no further findings")
                 break
+            before = hard_count(run_all(ir))  # the deck may enter polish with waived hard violations
             candidate = self.reviser(ir, findings)
-            if hard_count(run_all(candidate)) > 0:  # would regress the gate; keep the last clean deck
+            if hard_count(run_all(candidate)) > before:  # discard only edits that make the gate WORSE
                 self._emit("polish", "finalize", ir, judge=score, kept=False,
                            reason="edit discarded — would regress the formal gate")
                 break

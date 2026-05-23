@@ -58,14 +58,19 @@ Conventions (follow exactly):
 WRITER_SYSTEM = """You are writing ONE slide of an investment deck. You are given the slide's
 current skeleton point(s), the deck thesis, the grounded figures available for this slide, and
 research context. Turn the skeleton into a finished slide:
-  - "headline": a sharp, specific takeaway -- the slide's message, not a generic label.
+  - "headline": a punchy slide headline -- newspaper-style, AT MOST ~12 words, with NO trailing
+    period and NO specific figures or percentages (numbers belong to the figures). State the
+    slide's single takeaway; never a sentence-long paragraph.
   - "bullets": 3-5 supporting points that connect into a coherent argument advancing the
-    thesis. Each is a full, specific sentence that builds on the last -- a narrative, never a
-    telegraphic fragment.
-  - "figure_claim_ids": the ids (from AVAILABLE FIGURES) of the numbers most worth showing.
-Keep bullets QUALITATIVE: state the insight in words. Do NOT put specific numbers or
-percentages in the bullets -- numbers belong to the figures, which are rendered from the
-verified ledger. Only reference figure ids that appear in AVAILABLE FIGURES.
+    thesis. Each bullet is ONE concise sentence (~20 words, one idea) -- a slide bullet, NOT a
+    paragraph; never pack multiple sentences or clauses into one. Use concrete figures, but ONLY values that
+    appear in AVAILABLE FIGURES, quoted as written. NEVER introduce a number, percentage,
+    range, or money amount that is not in AVAILABLE FIGURES (no remembered or invented
+    figures). If a point needs a number you do not have, make it qualitatively.
+  - "figure_claim_ids": the ids (from AVAILABLE FIGURES) of the numbers worth showing as a
+    chart or callout card (in addition to any you cite in the bullets).
+Every figure on the slide is verified against the ledger, so a number that is not in AVAILABLE
+FIGURES will be rejected. Only reference figure ids that appear in AVAILABLE FIGURES.
 Return ONLY JSON: {"headline": "...", "bullets": ["..."], "figure_claim_ids": ["..."]}."""
 
 WRITER_SCHEMA = {
@@ -159,7 +164,7 @@ def planner_step(llm: LLMClient, brief: str, index: SourceIndex, n_slides: int =
         user = (f"{base}\n\nThe deck should be about {n_slides} slides — scale the number of "
                 f"sections and supporting points to fill that, and set each node's \"slide\" to "
                 f"a number from 1 to {n_slides}.")
-        out = llm.complete_tool(PLANNER_SYSTEM, user, PLANNER_SCHEMA)
+        out = llm.complete_tool(PLANNER_SYSTEM, user, PLANNER_SCHEMA, max_tokens=8192)  # scales with slides
         ir.nodes += [ArgumentNode(**n) for n in out.get("nodes", []) if isinstance(n, dict)]
         ir.edges += [Edge(**e) for e in out.get("edges", []) if isinstance(e, dict)]
         return ir
@@ -188,6 +193,24 @@ def claims_step(llm: LLMClient, index: SourceIndex):
 
 
 _LEAD_RANK = {"thesis": 5, "section": 4, "recommendation": 3, "point": 2, "evidence": 1}
+
+
+def _headline(text: str, limit: int = 90) -> str:
+    """Safety net for a runaway headline: keep the first sentence only, drop the trailing
+    period, and hard-cap the length at a word boundary so it can never overflow the slide."""
+    text = (text or "").strip().split(". ")[0].rstrip(".").strip()
+    if len(text) > limit:
+        text = text[:limit].rsplit(" ", 1)[0] + "…"
+    return text
+
+
+def _bullet(text: str, limit: int = 150) -> str:
+    """Keep a bullet to a single, slide-sized idea: first sentence only, hard-capped at a word
+    boundary so a paragraph-length bullet can't run off the slide."""
+    text = (text or "").strip().split(". ")[0].strip()
+    if len(text) > limit:
+        text = text[:limit].rsplit(" ", 1)[0] + "…"
+    return text
 
 
 def _absorb_into(ir: DeckIR, drop_id: str, lead_id: str) -> None:
@@ -228,11 +251,11 @@ def slide_writer_step(llm: LLMClient, index: SourceIndex, slide_no: int):
         for n in [n for n in slide_nodes if n.id != lead.id]:  # fold old points into the lead
             _absorb_into(ir, n.id, lead.id)
         if lead.kind != "section":  # keep section-divider titles -- they're structural
-            lead.text = out.get("headline") or lead.text
+            lead.text = _headline(out.get("headline", "")) or lead.text
         chosen = [cid for cid in out.get("figure_claim_ids", []) if cid in avail_set]
         lead.claim_ids = list(dict.fromkeys(chosen)) or available[:3]  # don't drop the figures
-        bullets = [b for b in out.get("bullets", []) if isinstance(b, str) and b.strip()][:5]
-        for i, text in enumerate(bullets):
+        bullets = [_bullet(b) for b in out.get("bullets", []) if isinstance(b, str) and b.strip()][:5]
+        for i, text in enumerate(b for b in bullets if b):
             bid = f"s{slide_no}_b{i}"
             ir.nodes.append(ArgumentNode(id=bid, kind="evidence", text=text, slide=slide_no))
             ir.edges.append(Edge(src=bid, dst=lead.id, relation="supports"))

@@ -11,15 +11,26 @@ can stand in during tests.
 
 from __future__ import annotations
 
-import json
-
 from lighthouse.ir import DeckIR
 from lighthouse.llm import LLMClient
 
-RUBRIC = """You are a managing director reviewing an investment presentation.
-Score the narrative on a 0.0-1.0 scale for: a clear thesis, a story that builds to the
-recommendation, no redundancy, and an appropriate arc for a finance audience.
-Return ONLY JSON: {"score": <float>, "rationale": "<one sentence>"}."""
+RUBRIC = """You are a demanding managing director scoring an investment deck's NARRATIVE
+(not its facts -- a separate gate verifies correctness). Judge: a sharp thesis, a story that
+builds to the recommendation, no redundancy, and the right arc for a finance audience.
+
+Score 0.0-1.0 and be discriminating -- most drafts are mediocre, so do not default to high:
+  - 0.9-1.0: exceptional; nothing material left to improve.
+  - 0.7-0.8: solid, with a few clear weaknesses.
+  - 0.4-0.6: serviceable but the story has real gaps.
+  - below 0.4: weak or disjointed.
+First identify the single weakest aspect, then let it pull the score down accordingly; the
+rationale must name that weakness."""
+
+SCORE_SCHEMA = {
+    "type": "object",
+    "properties": {"score": {"type": "number"}, "rationale": {"type": "string"}},
+    "required": ["score", "rationale"],
+}
 
 
 class LLMJudge:
@@ -29,11 +40,9 @@ class LLMJudge:
     def score(self, ir: DeckIR) -> float:
         if not ir.nodes:
             return 0.0  # nothing to score yet
-        outline = "\n".join(
-            f"[slide {n.slide}] {n.kind}: {n.text}" for n in ir.nodes
-        )
-        raw = self.llm.complete(system=RUBRIC, user=outline, max_tokens=256)
-        try:
-            return float(json.loads(raw)["score"])
-        except (ValueError, KeyError, json.JSONDecodeError):
+        outline = "\n".join(f"[slide {n.slide}] {n.kind}: {n.text}" for n in ir.nodes)
+        out = self.llm.complete_tool(RUBRIC, outline, SCORE_SCHEMA, max_tokens=256)
+        try:  # forced tool output is reliable; still clamp to [0,1] against a stray value
+            return max(0.0, min(1.0, float(out.get("score", 0.0))))
+        except (TypeError, ValueError):
             return 0.0

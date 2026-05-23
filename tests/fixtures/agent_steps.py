@@ -20,7 +20,7 @@ def add_core(ir: DeckIR) -> DeckIR:
     ir.nodes += [
         ArgumentNode(id="thesis", kind="thesis", text="AcmeCo is on a durable growth trajectory.", slide=1),
         ArgumentNode(id="sec_financials", kind="section", text="Financial Performance", slide=2),
-        ArgumentNode(id="pt_revenue", kind="point", text="Revenue grew 6.7% year over year.", slide=3),
+        ArgumentNode(id="pt_revenue", kind="point", text="Revenue grew year over year.", slide=3),
     ]
     ir.edges += [
         Edge(src="pt_revenue", dst="sec_financials", relation="supports"),

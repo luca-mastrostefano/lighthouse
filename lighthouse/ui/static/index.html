@@ -183,6 +183,8 @@
     <div class="desc">The first review is always comprehensive. On each follow-up repair pass, this caps how many genuinely new issues the critic may add. Lower = converges faster / completes sooner; higher = keeps surfacing more but may not converge (and can escalate). 0 = only re-check existing findings.</div></div>
   <div class="setting"><label>Repair attempts / checkpoint <input id="max_fix" type="number" value="8" min="1" max="20" /></label>
     <div class="desc">How many times the reviser may try to clear a checkpoint's blockers before the phase escalates. More attempts = more chances to converge (slower, costlier); fewer = it gives up sooner.</div></div>
+  <div class="setting"><label><input id="auto_continue" type="checkbox" /> Run unattended (auto-continue past escalations)</label>
+    <div class="desc">Normally, when a checkpoint can't clear its blockers within the repair attempts, the run pauses for your decision. With this on it never pauses — it accepts the unresolved findings as advisory and proceeds, so the run finishes without human intervention (it may ship a deck with unresolved critic or gate notes).</div></div>
 
   <div class="sub">Model per step (“main” = the model above)</div>
   <div class="grid2">
@@ -708,6 +710,7 @@ const EVENT_INFO = {
   polish: "<h3>polish</h3><p>A finalize polish round — the judge scored the narrative and the reviser applied an improvement; repeats until the score plateaus.</p>",
   escalate: "<h3>escalate</h3><p>A checkpoint couldn't be cleared within its repair budget. The run pauses for your decision (or stops).</p>",
   awaiting_decision: "<h3>awaiting decision</h3><p>The run is paused — choose Finish anyway, More attempts, or Stop.</p>",
+  auto_continue: "<h3>auto-continued</h3><p>Unattended mode: a checkpoint couldn't clear its blockers, so the run accepted them as advisory and proceeded without pausing.</p>",
   run_done: "<h3>run done</h3><p>The run finished — status is completed or escalated.</p>",
   rendered: "<h3>rendered</h3><p>The finished deck was written to a downloadable PowerPoint file.</p>",
   error: "<h3>error</h3><p>The run stopped on an error (often a transient API issue — retry).</p>",
@@ -778,7 +781,7 @@ $("run").onclick = async () => {
         demo:$("demo").checked, no_research:$("noresearch").checked, model:$("model").value,
         seed_queries:Number($("seedq").value), needs_queries:Number($("needsq").value),
         searches_per_query:Number($("spq").value), critic_new_per_pass:Number($("critic_new").value),
-        max_fix:Number($("max_fix").value),
+        max_fix:Number($("max_fix").value), auto_continue:$("auto_continue").checked,
         research_model:$("m_research").value, planner_model:$("m_planner").value,
         claims_model:$("m_claims").value, writer_model:$("m_writer").value, critic_model:$("m_critic").value,
         reviser_model:$("m_reviser").value, judge_model:$("m_judge").value,

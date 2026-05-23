@@ -12,6 +12,7 @@ from lighthouse.verify.consistency import CrossSlideConsistency
 from lighthouse.verify.faithfulness import SourceFaithfulness
 from lighthouse.verify.grounding import AssumptionsFlagged, Grounding
 from lighthouse.verify.numeric import NumericConsistency
+from lighthouse.verify.prose import ProseGrounding
 from lighthouse.verify.structure import OrphanSlides, PromisePayoff, RequiredStructure
 
 SEVERITY_WEIGHT = {"hard": 100, "warn": 10, "style": 1}
@@ -22,6 +23,7 @@ def default_constraints() -> list[Constraint]:
         NumericConsistency(),
         Grounding(),
         SourceFaithfulness(),
+        ProseGrounding(),  # figures written into bullets must trace to a claim, like claim values
         AssumptionsFlagged(),
         CrossSlideConsistency(),
         RequiredStructure(),

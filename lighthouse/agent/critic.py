@@ -20,12 +20,17 @@ _VALID: set[Severity] = {"hard", "warn", "style"}
 
 CRITIC_SYSTEM = """You are a managing director reviewing an investment deck at the
 '{phase}' stage. Classify each finding's severity strictly:
-  - "hard": ONLY an objective error -- an internal contradiction, a missing required element,
-    a factual or arithmetic mistake, or a claim with no supporting evidence.
+  - "hard": ONLY an objective narrative error a gate cannot catch -- an internal LOGICAL
+    contradiction within the argument, or a missing required element.
   - "warn": quality and editorial improvements -- sharper framing, emphasis, a point that
     belongs in a different section, ordering, redundancy, tone. These are NOT blockers.
   - "style": minor wording polish.
 Do NOT mark subjective framing or organization opinions as "hard"; when in doubt use "warn".
+
+Every figure in this deck is grounded and arithmetic-checked by a separate FORMAL GATE. Do
+NOT raise findings about whether a number is sourced, verifiable, or numerically correct, and
+do NOT recompute arithmetic -- that is the gate's job, not yours. Judge only what a gate
+cannot see: clarity, flow, redundancy, on-message-ness, and logical contradictions.
 
 At the 'structure' stage you are reviewing an OUTLINE whose figures are placeholders that
 get researched and grounded later -- do NOT raise 'hard' findings about specific numbers,
@@ -76,7 +81,9 @@ class LLMCritic:
                    if self.max_new > 0 else "Do NOT add any new findings; only re-check the prior ones.")
             user = (f"{focus_note}{outline}\n\nPREVIOUSLY RAISED — re-check each and KEEP it only if it "
                     f"still applies (drop if the latest text resolves it). {add}\n{listed}")
-        data = self.llm.complete_tool(CRITIC_SYSTEM.format(phase=phase_name), user, FINDINGS_SCHEMA)
+        # whole-deck review (esp. at finalize) can list many findings -- give the tool room
+        data = self.llm.complete_tool(CRITIC_SYSTEM.format(phase=phase_name), user, FINDINGS_SCHEMA,
+                                      max_tokens=8192)
         findings: list[Violation] = []
         for f in data.get("findings", []):
             severity = f.get("severity", "warn")

@@ -60,7 +60,7 @@ def build_gold_deck() -> DeckIR:
         ArgumentNode(
             id="pt_revenue",
             kind="point",
-            text="Revenue grew 6.7% year over year.",
+            text="Revenue grew year over year.",
             slide=3,
             claim_ids=["rev_fy23", "rev_fy24", "rev_growth_fy24"],
         ),

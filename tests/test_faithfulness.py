@@ -23,8 +23,35 @@ def test_unit_word_and_energy_scales():
 
 def test_word_fractions_and_range_midpoints():
     assert any(abs(x - 2 / 3) < 1e-3 for x in _magnitudes("almost two-thirds of cars sold"))
+    assert 0.9 in _magnitudes("nine-tenths of fleets electrified") and 0.1 in _magnitudes("a tenth of the market")
     assert -0.15 in _magnitudes("prices dropped 10-20% in 2024")   # midpoint of the range
     assert 0.15 in _magnitudes("up 10 to 20% over the year")       # "to" form
+
+
+def test_percentage_points_and_scale_word_ranges():
+    assert 0.09 in _magnitudes("BYD increased market share by 9 percentage points")  # 9pp -> 0.09
+    assert 9.0 in _magnitudes("up 9pp year over year")
+    assert 20_500_000 in _magnitudes("'global_2025': '~20-21 million units'")        # range midpoint
+
+
+def test_llm_confirmer_suppresses_a_parser_false_positive():
+    from lighthouse.verify.faithfulness import SourceFaithfulness, set_confirmer
+
+    deck = build_gold_deck()
+    deck.claim("rev_fy24").source_ref.span = "one hundred twenty-eight million"  # regex can't match 128,000,000
+    assert SourceFaithfulness().check(deck)  # flagged by the parser
+
+    set_confirmer(lambda span, value, metric: True)  # an LLM says the span supports it
+    try:
+        assert SourceFaithfulness().check(deck) == []  # suppressed
+    finally:
+        set_confirmer(None)  # reset the module-level hook
+    assert SourceFaithfulness().check(deck)  # flagged again once the fallback is removed
+
+
+def test_plus_qualifier_before_scale_word():
+    # "2.5+ million" (2.5 or more, in millions) must read as 2,500,000, not 2.5
+    assert 2_500_000 in _magnitudes("Chinese EV exports doubled to record 2.5+ million in 2025")
 
 
 def test_ratio_phrases():

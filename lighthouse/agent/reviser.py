@@ -147,7 +147,9 @@ class LLMReviser:
         self.observer = observer
 
     def __call__(self, ir: DeckIR, violations: list[Violation]) -> DeckIR:
-        patch = self.llm.complete_tool(REPAIR_SYSTEM, json.dumps(_relevant(ir, violations)), PATCH_SCHEMA)
+        # a repair can add several nodes/edges with text -- give the tool room so it isn't truncated
+        patch = self.llm.complete_tool(REPAIR_SYSTEM, json.dumps(_relevant(ir, violations)),
+                                       PATCH_SCHEMA, max_tokens=8192)
         if self.observer is not None:  # stream the actual repair so the UI can show "how"
             self.observer({"type": "patch", "ops": summarize_patch(patch)})
         return apply_patch(ir, patch)

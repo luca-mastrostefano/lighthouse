@@ -26,6 +26,7 @@ from lighthouse.loop.judge import LLMJudge
 from lighthouse.render import render_pptx
 from lighthouse.research import AnthropicWebSearchProvider, NullResearchProvider
 from lighthouse.runlog import fan_out, jsonl_logger
+from lighthouse.verify import faithfulness
 from lighthouse.ui.demo import demo_components
 
 STATIC = Path(__file__).parent / "static"
@@ -69,6 +70,7 @@ class RunRequest(BaseModel):
     slides: int = 6
     title: str = "Investment Memo"
     max_fix: int = 8
+    auto_continue: bool = False  # run unattended: accept unresolved blockers instead of pausing
     no_research: bool = False
     demo: bool = False
     model: str = "claude-opus-4-7"  # base model; per-step overrides below ("" = use base)
@@ -142,6 +144,9 @@ def _worker(req: RunRequest, emit) -> None:
 
     def decide(phase: str, blocking: list[dict]) -> str:
         """Pause on escalation: ask the UI and block this worker thread until the user picks."""
+        if req.auto_continue:  # unattended: accept the unresolved blockers and keep going
+            observer({"type": "auto_continue", "phase": phase, "blocking": blocking})
+            return "continue"
         DECISION["choice"] = "stop"
         DECISION["event"].clear()
         observer({"type": "awaiting_decision", "phase": phase, "blocking": blocking})
@@ -150,6 +155,7 @@ def _worker(req: RunRequest, emit) -> None:
 
     try:
         if req.demo:
+            faithfulness.set_confirmer(None)  # regex-only offline
             llm, provider = demo_components()
             reviser, critic, judge = (lambda ir, v: ir), None, None
         else:
@@ -167,6 +173,8 @@ def _worker(req: RunRequest, emit) -> None:
                 return
             planner_llm, claims_llm = client(req.planner_model), client(req.claims_model)
             writer_llm = client(req.writer_model)
+            # adjudicate the parser's faithfulness false-positives (odd phrasing) with the claims model
+            faithfulness.set_confirmer(faithfulness.llm_confirmer(claims_llm))
             provider = (NullResearchProvider() if req.no_research
                         else AnthropicWebSearchProvider(research_llm, max_uses=req.searches_per_query))
             reviser = LLMReviser(client(req.reviser_model), observer=observer)

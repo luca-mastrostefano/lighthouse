@@ -88,23 +88,32 @@ class LLMClient:
     ) -> dict:
         """Structured output via a forced tool call. The SDK returns a parsed object
         matching `schema`, so there is no JSON to mis-format -- the reliable path for
-        large structured payloads (outlines, claim ledgers)."""
+        large structured payloads (outlines, claim ledgers).
+
+        If the model hits the token ceiling mid-output, the tool JSON is unparseable; rather
+        than fail the run, double the budget and retry (truncation is mechanical, not a
+        content problem) up to a cap, then surface it only if even that wasn't enough."""
         client = self._ensure_client()
-        resp = client.messages.create(
-            model=self.model,
-            max_tokens=max_tokens,
-            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-            messages=[{"role": "user", "content": user}],
-            tools=[{"name": tool_name, "description": "Return the structured result.",
-                    "input_schema": schema}],
-            tool_choice={"type": "tool", "name": tool_name},
-        )
-        if resp.stop_reason == "max_tokens":  # truncated tool JSON parses to {} -> fail loudly, not silently
-            raise ValueError(f"structured output truncated at max_tokens={max_tokens}; raise max_tokens")
-        for block in resp.content:
-            if block.type == "tool_use":
-                return block.input
-        raise ValueError("model returned no tool call")
+        budget = max_tokens
+        while True:
+            resp = client.messages.create(
+                model=self.model,
+                max_tokens=budget,
+                system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+                messages=[{"role": "user", "content": user}],
+                tools=[{"name": tool_name, "description": "Return the structured result.",
+                        "input_schema": schema}],
+                tool_choice={"type": "tool", "name": tool_name},
+            )
+            if resp.stop_reason == "max_tokens":  # output didn't fit -> grow the budget and retry
+                if budget >= 32768:
+                    raise ValueError(f"structured output still truncated at max_tokens={budget}")
+                budget *= 2
+                continue
+            for block in resp.content:
+                if block.type == "tool_use":
+                    return block.input
+            raise ValueError("model returned no tool call")
 
     def complete_json(
         self, system: str, user: str, max_tokens: int = 2048, retries: int = 2,
