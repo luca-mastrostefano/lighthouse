@@ -1,0 +1,121 @@
+{
+  "title": "AcmeCo Investment Memo",
+  "claims": [
+    {
+      "id": "rev_fy23",
+      "metric": "revenue",
+      "entity": "AcmeCo",
+      "period": "FY2023",
+      "value": 120000000.0,
+      "unit": "EUR",
+      "source_ref": {
+        "source_id": "fy23_annual_report",
+        "span": "Total revenue: EUR 120.0M",
+        "kind": "user_doc"
+      },
+      "derived_from": []
+    },
+    {
+      "id": "rev_fy24",
+      "metric": "revenue",
+      "entity": "AcmeCo",
+      "period": "FY2024",
+      "value": 128000000.0,
+      "unit": "EUR",
+      "source_ref": {
+        "source_id": "fy24_annual_report",
+        "span": "Total revenue: EUR 128.0M",
+        "kind": "user_doc"
+      },
+      "derived_from": []
+    },
+    {
+      "id": "rev_growth_fy24",
+      "metric": "yoy_growth",
+      "entity": "AcmeCo",
+      "period": "FY2024",
+      "value": 0.0667,
+      "unit": "ratio",
+      "source_ref": null,
+      "derived_from": [
+        "rev_fy24",
+        "rev_fy23"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "thesis",
+      "kind": "thesis",
+      "text": "AcmeCo is on a durable growth trajectory.",
+      "slide": 1,
+      "claim_ids": []
+    },
+    {
+      "id": "sec_financials",
+      "kind": "section",
+      "text": "Financial Performance",
+      "slide": 2,
+      "claim_ids": []
+    },
+    {
+      "id": "pt_revenue",
+      "kind": "point",
+      "text": "Revenue grew 6.7% year over year.",
+      "slide": 3,
+      "claim_ids": [
+        "rev_fy23",
+        "rev_fy24",
+        "rev_growth_fy24"
+      ]
+    },
+    {
+      "id": "sec_risks",
+      "kind": "section",
+      "text": "Risks",
+      "slide": 4,
+      "claim_ids": []
+    },
+    {
+      "id": "pt_risk",
+      "kind": "point",
+      "text": "Customer concentration is the key downside risk.",
+      "slide": 4,
+      "claim_ids": []
+    },
+    {
+      "id": "rec",
+      "kind": "recommendation",
+      "text": "Continue investing in the core segment.",
+      "slide": 5,
+      "claim_ids": []
+    }
+  ],
+  "edges": [
+    {
+      "src": "pt_revenue",
+      "dst": "sec_financials",
+      "relation": "supports"
+    },
+    {
+      "src": "sec_financials",
+      "dst": "thesis",
+      "relation": "supports"
+    },
+    {
+      "src": "pt_risk",
+      "dst": "sec_risks",
+      "relation": "supports"
+    },
+    {
+      "src": "sec_risks",
+      "dst": "thesis",
+      "relation": "supports"
+    },
+    {
+      "src": "pt_revenue",
+      "dst": "rec",
+      "relation": "supports"
+    }
+  ]
+}

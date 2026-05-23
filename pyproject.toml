@@ -1,0 +1,26 @@
+[project]
+name = "lighthouse"
+version = "0.1.0"
+description = "Agentic harness that builds high-quality financial presentations from a verified intermediate representation."
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.6",
+    "z3-solver>=4.12",
+    "python-pptx>=0.6.23",
+    "anthropic>=0.39",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+ui = ["fastapi>=0.110", "uvicorn[standard]>=0.27"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["lighthouse*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

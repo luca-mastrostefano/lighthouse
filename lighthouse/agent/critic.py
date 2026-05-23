@@ -1,0 +1,78 @@
+"""LLM-backed critic: score the un-formalizable layer and emit findings as Violations.
+
+The critic handles what the formal gate cannot see -- clarity, flow, redundancy, whether
+a slide is on-message. Findings come back as `Violation`s so the orchestrator treats an
+editorial issue like a formal one.
+
+Severity discipline is what keeps the loop from deadlocking: `hard` is reserved for
+objective errors (those block a phase and route to the reviser), while subjective quality
+notes are `warn` -- they don't block, but they still drive the finalize polish loop, so the
+feedback improves the deck without holding it hostage to an opinion.
+"""
+
+from __future__ import annotations
+
+from lighthouse.ir import DeckIR
+from lighthouse.llm import LLMClient
+from lighthouse.verify import Severity, Violation
+
+_VALID: set[Severity] = {"hard", "warn", "style"}
+
+CRITIC_SYSTEM = """You are a managing director reviewing an investment deck at the
+'{phase}' stage. Classify each finding's severity strictly:
+  - "hard": ONLY an objective error -- an internal contradiction, a missing required element,
+    a factual or arithmetic mistake, or a claim with no supporting evidence.
+  - "warn": quality and editorial improvements -- sharper framing, emphasis, a point that
+    belongs in a different section, ordering, redundancy, tone. These are NOT blockers.
+  - "style": minor wording polish.
+Do NOT mark subjective framing or organization opinions as "hard"; when in doubt use "warn".
+
+At the 'structure' stage you are reviewing an OUTLINE whose figures are placeholders that
+get researched and grounded later -- do NOT raise 'hard' findings about specific numbers,
+arithmetic, or "unsupported" figures here; use 'warn'. Reserve 'hard' at this stage for
+genuine structural faults (no clear thesis, a missing/duplicate section, a recommendation
+that doesn't follow from the sections). Numbers are verified later by the formal gate and
+the final-stage critique."""
+
+FINDINGS_SCHEMA = {
+    "type": "object",
+    "properties": {"findings": {"type": "array", "items": {"type": "object", "properties": {
+        "severity": {"type": "string"}, "location": {"type": "string"},
+        "message": {"type": "string"}, "suggested_fix": {"type": "string"},
+    }, "required": ["severity", "location", "message"]}}},
+    "required": ["findings"],
+}
+
+
+class LLMCritic:
+    def __init__(self, llm: LLMClient | None = None, max_new: int = 2):
+        self.llm = llm or LLMClient()
+        self.max_new = max_new  # genuinely-new findings allowed per follow-up pass (convergence dial)
+
+    def __call__(self, ir: DeckIR, phase_name: str,
+                 prior: list[Violation] | None = None) -> list[Violation]:
+        if not ir.nodes:
+            return []  # nothing drafted yet (e.g. intake) -- nothing to critique
+        outline = "\n".join(f"[{n.id} | slide {n.slide}] {n.kind}: {n.text}" for n in ir.nodes)
+        user = outline
+        prior_hard = [p for p in (prior or []) if p.severity == "hard"]
+        if prior_hard:  # keep the loop converging: re-check prior issues rather than invent nits
+            listed = "\n".join(f"- @ {p.location}: {p.message}" for p in prior_hard)
+            add = (f"Add at most {self.max_new} genuinely new, important contradictions, not minor nits."
+                   if self.max_new > 0 else "Do NOT add any new findings; only re-check the prior ones.")
+            user = (f"{outline}\n\nPREVIOUSLY RAISED — re-check each and KEEP it only if it still "
+                    f"applies (drop if the latest text resolves it). {add}\n{listed}")
+        data = self.llm.complete_tool(CRITIC_SYSTEM.format(phase=phase_name), user, FINDINGS_SCHEMA)
+        findings: list[Violation] = []
+        for f in data.get("findings", []):
+            severity = f.get("severity", "warn")
+            findings.append(
+                Violation(
+                    constraint="critique",
+                    severity=severity if severity in _VALID else "warn",
+                    location=f.get("location", "deck"),
+                    message=f.get("message", ""),
+                    suggested_fix=f.get("suggested_fix", ""),
+                )
+            )
+        return findings

@@ -1,0 +1,691 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ModelML — Deep Research</title>
+<script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+<style>
+  :root { --bg:#0e1116; --panel:#161b22; --line:#2a313c; --txt:#d7dde5; --mut:#8b97a6;
+          --hard:#ff5d5d; --warn:#f5b73d; --ok:#4cd07d; --accent:#5aa9ff; }
+  * { box-sizing:border-box; }
+  html,body { height:100%; }
+  body { margin:0; display:flex; flex-direction:column; background:var(--bg); color:var(--txt);
+         font:13px/1.5 ui-sans-serif,system-ui,sans-serif; }
+  header { flex:none; padding:10px 16px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; }
+  header h1 { font-size:15px; margin:0; color:#fff; letter-spacing:.3px; white-space:nowrap; }
+  textarea,input,select { background:#0b0e13; color:var(--txt); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
+  textarea { flex:1; height:34px; resize:vertical; }
+  button { background:var(--accent); color:#04101f; border:0; border-radius:6px; padding:7px 14px; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--mut); border:1px solid var(--line); }
+  button:disabled { opacity:.5; cursor:default; }
+  #status { color:var(--mut); white-space:nowrap; }
+  #download { display:none; background:var(--ok); color:#04140a; padding:6px 12px; border-radius:6px; font-weight:700; text-decoration:none; white-space:nowrap; }
+  #alert-bar { display:none; flex:none; background:#3a1416; border-bottom:1px solid var(--hard); color:#ffd7d7; padding:9px 16px; cursor:pointer; font-weight:600; }
+  #alert-bar:hover { background:#481a1d; }
+  #alert-bar .x { float:right; opacity:.65; } #alert-bar .x:hover { opacity:1; }
+  #alert-bar.paused { background:#3a2e14; border-bottom-color:var(--warn); color:#ffe9b3; }
+  #alert-bar .decide { background:var(--accent); color:#04101f; border:0; border-radius:5px; padding:3px 10px; margin:0 3px; font-weight:700; cursor:pointer; font-size:12px; }
+  #alert-bar .decide[data-choice=stop] { background:transparent; color:#ffd7d7; border:1px solid var(--hard); }
+  #grid { flex:1; min-height:0; display:grid; grid-template-columns:260px 1fr 340px; gap:1px; background:var(--line); }
+  .col { background:var(--bg); overflow:auto; padding:10px; min-height:0; }
+  .col.center { overflow:hidden; display:flex; flex-direction:column; gap:10px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; margin-bottom:10px; }
+  .col.center .panel { margin:0; display:flex; flex-direction:column; min-height:0; }
+  #graph-panel { flex:2; } #outline-panel { flex:1; } #outline-panel .body { overflow:auto; }
+  .slide { margin-bottom:9px; }
+  .slide .num { background:var(--line); color:var(--mut); border-radius:4px; padding:0 6px; font-size:10px; font-weight:700; }
+  .slide .bul { padding-left:14px; color:var(--mut); } .slide .fig { padding-left:14px; font-size:11px; color:var(--accent); }
+  .panel h2 { font-size:11px; text-transform:uppercase; letter-spacing:.7px; color:var(--mut); margin:0;
+              padding:8px 10px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:8px; }
+  .panel .body { padding:8px 10px; }
+  #phases .ph { display:flex; align-items:center; gap:8px; padding:5px 10px; }
+  .ph .tag { margin-left:auto; font-size:10px; font-weight:700; color:var(--accent); }
+  .dot { width:9px; height:9px; border-radius:50%; background:#3a424e; flex:none; }
+  .dot.active { background:var(--accent); box-shadow:0 0 8px var(--accent); }
+  .dot.passed { background:var(--ok); }
+  .dot.escalated { background:var(--hard); }
+  #scrubber { display:flex; align-items:center; gap:8px; padding:6px 10px; border-bottom:1px solid var(--line); }
+  #scrubber input[type=range]{ flex:1; accent-color:var(--accent); }
+  #scrubber .step { background:transparent; color:var(--mut); border:1px solid var(--line); padding:2px 9px; font-weight:600; }
+  #scrubber #live.active { color:var(--ok); border-color:var(--ok); }
+  #changes { font-size:11px; white-space:nowrap; }
+  #graph { flex:1; min-height:0; }
+  #log { font:11px/1.5 ui-monospace,monospace; }
+  .ev { padding:2px 0; border-bottom:1px solid #1c2330; color:var(--mut); }
+  .ev b { color:var(--txt); }
+  table { width:100%; border-collapse:collapse; }
+  td,th { text-align:left; padding:3px 4px; border-bottom:1px solid #1c2330; vertical-align:top; }
+  th { color:var(--mut); font-weight:600; }
+  .pill { display:inline-block; padding:0 6px; border-radius:10px; font-size:10px; font-weight:700; }
+  .pill.hard { background:rgba(255,93,93,.18); color:var(--hard); }
+  .pill.warn { background:rgba(245,183,61,.18); color:var(--warn); }
+  .pill.style { background:rgba(139,151,166,.18); color:var(--mut); }
+  .pill.ok   { background:rgba(76,208,125,.18); color:var(--ok); }
+  .count { margin-left:auto; background:var(--line); color:var(--mut); border-radius:10px; padding:0 7px; font-size:10px; font-weight:700; }
+  .track { font-size:10px; color:var(--accent); cursor:pointer; text-transform:none; letter-spacing:0; font-weight:400; }
+  .track:hover { text-decoration:underline; }
+  .pchart { display:flex; align-items:flex-end; gap:6px; height:180px; padding:10px 0; overflow-x:auto; border-bottom:1px solid var(--line); }
+  .pcol { display:flex; flex-direction:column; align-items:center; flex:none; }
+  .pbar { width:26px; height:160px; display:flex; flex-direction:column; border-radius:3px; overflow:hidden; background:#0b0e13; }
+  .pbar > div { width:100%; }
+  .plabel { font-size:9px; color:var(--mut); margin-top:4px; white-space:nowrap; }
+  .plegend { display:flex; gap:14px; font-size:11px; color:var(--mut); margin:10px 0; }
+  .plegend i { display:inline-block; width:10px; height:10px; border-radius:2px; vertical-align:middle; margin-right:4px; }
+  a { color:var(--accent); }
+  .muted { color:var(--mut); }
+  .modal { display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:100; align-items:center; justify-content:center; }
+  .modal .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px; max-width:560px; max-height:78vh; overflow:auto; }
+  .modal .card h3 { margin:0 0 10px; color:#fff; }
+  .modal .close { float:right; cursor:pointer; color:var(--mut); font-size:16px; }
+  .setting { margin-bottom:14px; }
+  .setting label { display:flex; align-items:center; gap:8px; color:var(--txt); }
+  .setting .desc { color:var(--mut); font-size:11px; margin-top:2px; }
+  .setting input[type=number]{ width:60px; } .setting select{ min-width:90px; }
+  .sub { color:var(--accent); font-size:10px; text-transform:uppercase; letter-spacing:.6px; margin:14px 0 8px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; }
+  .grid2 label { display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--mut); }
+  .info { display:inline-block; width:14px; height:14px; line-height:14px; text-align:center; border-radius:50%;
+          background:var(--line); color:var(--mut); font-size:9px; font-weight:700; font-style:italic; cursor:pointer; }
+  .pinfo { display:inline-block; width:14px; height:14px; line-height:14px; text-align:center; border-radius:50%; flex:none;
+           background:var(--line); color:var(--mut); font-size:9px; font-weight:700; font-style:italic; cursor:pointer; }
+  .pinfo:hover { color:var(--accent); border:1px solid var(--accent); line-height:12px; }
+  .modal .card p { margin:6px 0; } .modal .card p b { color:var(--accent); }
+  #infopop { position:fixed; max-width:260px; background:#0b0e13; border:1px solid var(--line); border-radius:6px;
+             padding:9px; font-size:11px; line-height:1.5; color:var(--txt); z-index:300; box-shadow:0 6px 22px rgba(0,0,0,.6); display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🛰 ModelML — Deep Research</h1>
+  <textarea id="brief" placeholder="Research brief...">Assess whether to take exposure to the global EV sector. Audience: investment committee.</textarea>
+  <button class="ghost" id="open-settings">⚙ Settings</button>
+  <button id="run">Run</button>
+  <a id="download" download>⬇ deck</a>
+  <span id="status">connecting…</span>
+</header>
+
+<div id="alert-bar"></div>
+
+<div id="grid">
+  <div class="col">
+    <div class="panel"><h2><span class="pinfo" data-p="phases">i</span> Phases
+      <a class="track" id="ph-critic">critic</a> <a class="track" id="ph-judge">judge</a>
+      <span id="run-status"></span></h2><div id="phases"></div></div>
+    <div class="panel"><h2><span class="pinfo" data-p="timeline">i</span> Event timeline</h2><div class="body" id="log"></div></div>
+  </div>
+  <div class="col center">
+    <div class="panel" id="graph-panel">
+      <h2><span class="pinfo" data-p="graph">i</span> Argument graph <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:400">— double-click a node for details</span>
+          <span id="scrub-label" class="muted" style="margin-left:auto;text-transform:none;letter-spacing:0;font-weight:400"></span></h2>
+      <div id="scrubber">
+        <button class="step" id="prev" title="previous step">‹</button>
+        <input id="seek" type="range" min="0" max="0" value="0" title="scrub through the deck's evolution" />
+        <button class="step" id="next" title="next step">›</button>
+        <button class="step" id="live">● live</button>
+        <span id="changes" class="muted"></span>
+      </div>
+      <div id="graph"></div>
+    </div>
+    <div class="panel" id="outline-panel">
+      <h2><span class="pinfo" data-p="outline">i</span> Slides &amp; structure</h2>
+      <div class="body" id="outline"><span class="muted">—</span></div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="panel"><h2><span class="pinfo" data-p="gate">i</span> Formal gate</h2><div class="body" id="gate"><span class="muted">waiting…</span></div></div>
+    <div class="panel"><h2><span class="pinfo" data-p="feedback">i</span> Agent feedback (critic) <a class="track" id="track-progress">track progress</a> <span class="count" id="fb-count">0</span></h2><div class="body" id="feedback"><span class="muted">—</span></div></div>
+    <div class="panel"><h2><span class="pinfo" data-p="ledger">i</span> Claims ledger <span class="count" id="ledger-count">0</span></h2><div class="body" id="ledger"><span class="muted">—</span></div></div>
+    <div class="panel"><h2><span class="pinfo" data-p="research">i</span> Research sources <span class="count" id="research-count">0</span></h2><div class="body" id="research"><span class="muted">—</span></div></div>
+  </div>
+</div>
+
+<div id="infopop"></div>
+
+<!-- node detail modal -->
+<div class="modal" id="modal"><div class="card"><span class="close" onclick="closeModal()">✕</span><div id="modal-body"></div></div></div>
+
+<!-- settings modal -->
+<div class="modal" id="settings-modal"><div class="card">
+  <span class="close" id="settings-close">✕</span>
+  <h3>Settings</h3>
+  <div class="setting"><label>Model
+      <select id="model">
+        <option value="claude-opus-4-7">Opus 4.7 — best</option>
+        <option value="claude-sonnet-4-6">Sonnet 4.6 — balanced</option>
+        <option value="claude-haiku-4-5-20251001">Haiku 4.5 — cheapest</option>
+      </select></label>
+    <div class="desc">Default model for every step unless overridden below.</div></div>
+  <div class="setting"><label><input id="demo" type="checkbox" checked /> Demo (offline)</label>
+    <div class="desc">Replay a scripted run with no API calls — no key, no cost.</div></div>
+  <div class="setting"><label><input id="noresearch" type="checkbox" /> No research</label>
+    <div class="desc">Skip web search; ground claims only in the data you provide.</div></div>
+  <div class="setting"><label>Slides <input id="slides" type="number" value="4" min="1" max="30" /></label>
+    <div class="desc">Target slide count (also the number of per-slide detail checkpoints).</div></div>
+
+  <div class="sub">Research breadth</div>
+  <div class="desc" style="margin:-4px 0 10px">Total web searches ≈ (seed + needs) × searches/query — the main driver of cost and time.</div>
+  <div class="setting"><label>Seed queries <input id="seedq" type="number" value="3" min="0" max="10" /></label>
+    <div class="desc">Intake, before any outline exists: the agent writes this many topic queries and searches them; the results decide how the deck is structured. Higher = better-informed outline. 0 = no topic research, structure from your brief alone.</div></div>
+  <div class="setting"><label>Needs queries <input id="needsq" type="number" value="5" min="0" max="10" /></label>
+    <div class="desc">Expand, after the outline exists: this many queries are searched to gather the specific figures the slides need — those become the grounded claims in the ledger. Higher = more evidence, fewer ungrounded gaps.</div></div>
+  <div class="setting"><label>Searches / query <input id="spq" type="number" value="5" min="1" max="10" /></label>
+    <div class="desc">Depth of each query: the most times the model may call web search to answer a single query (it can refine or follow up). Multiplies the totals above.</div></div>
+  <div class="desc" id="search-estimate" style="color:var(--accent); font-weight:600"></div>
+
+  <div class="sub">Critique</div>
+  <div class="setting"><label>New findings / pass <input id="critic_new" type="number" value="2" min="0" max="6" /></label>
+    <div class="desc">The first review is always comprehensive. On each follow-up repair pass, this caps how many genuinely new issues the critic may add. Lower = converges faster / completes sooner; higher = keeps surfacing more but may not converge (and can escalate). 0 = only re-check existing findings.</div></div>
+  <div class="setting"><label>Repair attempts / checkpoint <input id="max_fix" type="number" value="8" min="1" max="20" /></label>
+    <div class="desc">How many times the reviser may try to clear a checkpoint's blockers before the phase escalates. More attempts = more chances to converge (slower, costlier); fewer = it gives up sooner.</div></div>
+
+  <div class="sub">Model per step (“main” = the model above)</div>
+  <div class="grid2">
+    <label><span>research <span class="info" title="Writes web-search queries and reads the results to gather facts. Runs in intake (to inform the outline) and expand (to fill its gaps).">i</span></span> <select class="sm" id="m_research"></select></label>
+    <label><span>structure <span class="info" title="Drafts the deck outline from the brief + research: the thesis, sections, points and recommendation, wired together as the argument graph.">i</span></span> <select class="sm" id="m_planner"></select></label>
+    <label><span>claims <span class="info" title="Extracts grounded quantitative claims from the gathered material and attaches them to the outline — the figures the formal gate then verifies.">i</span></span> <select class="sm" id="m_claims"></select></label>
+    <label><span>critic <span class="info" title="Reviews the deck like a managing director and raises findings. Hard findings (factual/logical errors) block a phase; quality notes are warnings.">i</span></span> <select class="sm" id="m_critic"></select></label>
+    <label><span>reviser <span class="info" title="Repairs the deck: turns a violation or finding into a precise patch (fix a value, add an edge, retype a node) applied to the structured deck.">i</span></span> <select class="sm" id="m_reviser"></select></label>
+    <label><span>judge <span class="info" title="Scores narrative quality 0–1 during the final polish loop; the agent keeps improving until the score plateaus (diminishing returns).">i</span></span> <select class="sm" id="m_judge"></select></label>
+  </div>
+  <div class="desc" style="margin-top:8px">Run cheap steps (research, judge) on Haiku and quality-critical ones (claims, reviser) on a stronger model.</div>
+</div></div>
+
+<script>
+const PHASES = ["intake","structure","expand","detail","finalize"];
+const KIND_COLOR = { thesis:"#f5b73d", section:"#5aa9ff", point:"#8b97a6", evidence:"#4cd07d", recommendation:"#4cd07d" };
+const esc = s => (s??"").toString().replace(/[&<>]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const $ = id => document.getElementById(id);
+
+let phaseState = {}, runStatus = "", network = null, lastIR = null;
+
+function renderPhases(){
+  $("phases").innerHTML = PHASES.map(p => {
+    const st = phaseState[p] || "";
+    const tag = st==="active" ? '<span class="tag">running…</span>'
+              : st==="escalated" ? '<span class="tag" style="color:var(--hard)">escalated</span>' : "";
+    return `<div class="ph"><span class="dot ${st}"></span><span>${p} <span class="pinfo" data-ph="${p}">i</span></span>${tag}</div>`;
+  }).join("");
+  const m = { running:["running","warn"], paused:["paused","warn"], completed:["completed","ok"], escalated:["escalated","hard"] };
+  $("run-status").innerHTML = m[runStatus] ? `<span class="pill ${m[runStatus][1]}">${m[runStatus][0]}</span>` : "";
+}
+
+function log(e){
+  const d = e.message || e.query || e.detail || e.status || (e.queries? e.queries.length+" queries" : "") || "";
+  const row = document.createElement("div");
+  row.className = "ev";
+  row.innerHTML = `<b>${esc(e.type)}</b> <span>${esc(e.phase||"")}</span> ${esc(d)}`;
+  $("log").prepend(row);
+}
+
+function renderGraph(ir, highlight){
+  if(!ir) return;
+  lastIR = ir;
+  if(!window.vis) return;
+  highlight = highlight || new Set();   // node ids changed since the previous snapshot
+  const nodes = ir.nodes.map(n => ({ id:n.id, label:`${n.kind}\n${(n.text||"").slice(0,40)}`,
+      shape:"box",
+      color:{ background:"#11161e", border:KIND_COLOR[n.kind]||"#888",
+              // keep the selected/hovered background dark so the light label stays readable
+              highlight:{ background:"#1f2a38", border:KIND_COLOR[n.kind]||"#888" },
+              hover:{ background:"#1a2330", border:KIND_COLOR[n.kind]||"#888" } },
+      font:{color:"#ffffff", size:11}, borderWidth: highlight.has(n.id)?3:2, widthConstraint:{maximum:170},
+      shadow: highlight.has(n.id) ? {enabled:true, color:"#4cd07d", size:16, x:0, y:0} : false }));
+  // edge means "src supports dst". Lay out with the supported node (dst) as parent so the
+  // thesis sits on top, and put the arrowhead on that supported end ("from") so support
+  // flows UP into it — the thesis ends up with only incoming arrows.
+  const edges = ir.edges.map(e => ({ from:e.dst, to:e.src, arrows:"from",
+      color:{color:"#3a424e"}, dashes:e.relation==="depends_on" }));
+  const data = { nodes:new vis.DataSet(nodes), edges:new vis.DataSet(edges) };
+  if(!network){
+    network = new vis.Network($("graph"), data, {
+      layout:{hierarchical:{enabled:true, direction:"UD", sortMethod:"directed", levelSeparation:95, nodeSpacing:140}},
+      physics:false, autoResize:true, interaction:{dragNodes:true, zoomView:true, dragView:true} });
+    network.on("doubleClick", p => { if(p.nodes.length) showNode(p.nodes[0]); });
+  } else { network.setData(data); }
+  setTimeout(()=>{ try{ network.fit({animation:false}); }catch(e){} }, 50);  // keep nodes within the canvas
+}
+
+function showNode(id){
+  if(!lastIR) return;
+  const n = lastIR.nodes.find(x => x.id === id); if(!n) return;
+  const claims = lastIR.claims.filter(c => (n.claim_ids||[]).includes(c.id));
+  const supports = lastIR.edges.filter(e => e.src === id).map(e => e.dst);
+  const backedBy = lastIR.edges.filter(e => e.dst === id).map(e => e.src);
+  const claimRows = claims.length
+    ? `<b>Claims</b><table>${claims.map(c=>`<tr><td>${esc(c.metric)} ${esc(c.period)}</td>
+        <td>${Number(c.value).toLocaleString()} ${esc(c.unit)}</td>
+        <td>${c.source_ref?esc(c.source_ref.kind):'<span class="pill warn">derived</span>'}</td></tr>`).join("")}</table>`
+    : '<p class="muted">no claims attached</p>';
+  openModal(`<h3>${esc(n.kind)} · ${esc(n.id)}</h3><p>${esc(n.text)}</p>
+    <p class="muted">slide ${n.slide ?? "—"}</p>${claimRows}
+    <p class="muted">supports: ${supports.map(esc).join(", ") || "—"}</p>
+    <p class="muted">backed by: ${backedBy.map(esc).join(", ") || "—"}</p>`);
+}
+
+// ---- deck evolution: every event carries an IR snapshot; replay them ----
+let history = [], viewIndex = 0, following = true;
+function computeDiff(prev, cur){
+  if(!prev) return { highlight:new Set(cur.nodes.map(n=>n.id)), summary:"initial draft" };
+  const pmap = new Map(prev.nodes.map(n=>[n.id,n])), curIds = new Set(cur.nodes.map(n=>n.id));
+  const added=[], changed=[];
+  for(const n of cur.nodes){ const p=pmap.get(n.id); if(!p) added.push(n.id); else if(p.text!==n.text||p.kind!==n.kind) changed.push(n.id); }
+  const removed = prev.nodes.filter(n=>!curIds.has(n.id)).length;
+  const dClaims = cur.claims.length - prev.claims.length;
+  const parts=[];
+  if(added.length) parts.push(`+${added.length} node`);
+  if(removed) parts.push(`−${removed} node`);
+  if(changed.length) parts.push(`~${changed.length} edited`);
+  if(dClaims) parts.push(`${dClaims>0?"+":""}${dClaims} claim`);
+  return { highlight:new Set([...added,...changed]), summary: parts.join(", ") || "no structural change" };
+}
+function pushSnapshot(e){
+  history.push({ type:e.type, phase:e.phase, attempt:e.attempt, ir:e.ir });
+  $("seek").max = history.length - 1;
+  if(following){ viewIndex = history.length - 1; $("seek").value = viewIndex; }
+  renderAt(viewIndex);
+}
+function renderAt(i){
+  if(i < 0 || i >= history.length) return;
+  const cur = history[i], diff = computeDiff(history[i-1]?.ir, cur.ir);
+  renderGraph(cur.ir, diff.highlight);
+  renderLedger(cur.ir);
+  renderOutline(cur.ir);
+  $("scrub-label").textContent =
+    `${i+1}/${history.length} · ${cur.type}${cur.phase?" · "+cur.phase:""}${cur.attempt!=null?" #"+cur.attempt:""}`;
+  $("changes").innerHTML = `<span style="color:var(--ok)">Δ ${esc(diff.summary)}</span>`;
+  $("live").classList.toggle("active", following);
+}
+
+// slide-by-slide outline of the deck at a snapshot (title node + bullets + figures per slide)
+const RANK = { thesis:5, section:4, recommendation:3, point:2, evidence:1 };
+function renderOutline(ir){
+  if(!ir || !ir.nodes.length){ $("outline").innerHTML='<span class="muted">—</span>'; return; }
+  const claimById = new Map(ir.claims.map(c=>[c.id,c]));
+  const bySlide = {};
+  for(const n of ir.nodes){ if(n.slide==null) continue; (bySlide[n.slide] = bySlide[n.slide]||[]).push(n); }
+  const slides = Object.keys(bySlide).map(Number).sort((a,b)=>a-b);
+  if(!slides.length){ $("outline").innerHTML='<span class="muted">structure not built yet</span>'; return; }
+  $("outline").innerHTML = slides.map(s=>{
+    const ns = bySlide[s].slice().sort((a,b)=>(RANK[b.kind]||0)-(RANK[a.kind]||0));
+    const title = ns[0], bullets = ns.slice(1);
+    const figs = [];
+    for(const n of ns) for(const cid of (n.claim_ids||[])){ const c=claimById.get(cid); if(c) figs.push(c); }
+    const bul = bullets.map(b=>`<div class="bul">• ${esc(b.text)}</div>`).join("");
+    const fig = figs.length ? `<div class="fig">${figs.map(c=>`${esc(c.metric)} ${esc(c.period)}: ${Number(c.value).toLocaleString()} ${esc(c.unit)}`).join(" · ")}</div>` : "";
+    return `<div class="slide"><span class="num">${s}</span> <b>${esc(title.text)}</b>
+      <span class="muted">(${esc(title.kind)})</span>${bul}${fig}</div>`;
+  }).join("");
+}
+
+function renderLedger(ir){
+  $("ledger-count").textContent = (ir && ir.claims) ? ir.claims.length : 0;
+  if(!ir || !ir.claims.length){ $("ledger").innerHTML='<span class="muted">—</span>'; return; }
+  $("ledger").innerHTML = `<table><tr><th>metric</th><th>period</th><th>value</th><th>src</th></tr>` +
+    ir.claims.map(c=>`<tr><td>${esc(c.metric)}</td><td>${esc(c.period)}</td>
+      <td>${Number(c.value).toLocaleString()} ${esc(c.unit)}</td>
+      <td>${c.source_ref? esc(c.source_ref.kind):'<span class="pill warn">derived</span>'}</td></tr>`).join("") + `</table>`;
+}
+let progressOpen = false, judgeOpen = false;
+function openModal(html){ progressOpen = judgeOpen = false; $("modal-body").innerHTML = html; $("modal").style.display = "flex"; }
+function closeModal(){ $("modal").style.display = "none"; progressOpen = judgeOpen = false; }
+
+// judge score over the finalize polish rounds
+let judgeSeries = [];
+function showJudge(){
+  judgeOpen = true; progressOpen = false;
+  if(!judgeSeries.length){ $("modal-body").innerHTML = '<h3>Judge score</h3><p class="muted">No polish yet — the judge runs in the finalize phase.</p>'; }
+  else {
+    const bars = judgeSeries.map((s,i)=>`<div class="pcol"><div class="pbar"><div title="${s.toFixed(2)}" style="margin-top:auto;height:${Math.round(s*100)}%;background:var(--accent)"></div></div><div class="plabel">${i+1}</div></div>`).join("");
+    const first = judgeSeries[0], last = judgeSeries[judgeSeries.length-1];
+    $("modal-body").innerHTML = `<h3>Judge score</h3>
+      <p class="muted">Narrative-quality score (0–1, higher is better) at each finalize polish round. Polish stops when it plateaus.</p>
+      <div class="pchart">${bars}</div>
+      <p class="muted">${first.toFixed(2)} → ${last.toFixed(2)} over ${judgeSeries.length} round(s).</p>`;
+  }
+  $("modal").style.display = "flex";
+}
+
+// critic progress over repair attempts: one snapshot per checkpoint
+let progressSeries = [];
+function recordProgress(e){
+  let hard=0, warn=0, style=0, closed=0;
+  for(const it of critiques.values()){
+    if(it.status==="resolved") closed++;
+    else if(it.sev==="hard") hard++;
+    else if(it.sev==="warn") warn++;
+    else style++;
+  }
+  progressSeries.push({ label:`${(e.phase||"").slice(0,2)}·${e.attempt??""}`, hard, warn, style, closed });
+}
+function showProgress(){
+  progressOpen = true; judgeOpen = false;
+  if(!progressSeries.length){ $("modal-body").innerHTML = '<h3>Critic progress</h3><p class="muted">No checkpoints yet.</p>'; }
+  else {
+    const bars = progressSeries.map(d=>{
+      const total = d.hard+d.warn+d.style+d.closed || 1;
+      const pct = n => 100*n/total;
+      const seg = (n,c,t) => n? `<div title="${t}: ${n}" style="height:${pct(n)}%;background:${c}"></div>`:"";
+      return `<div class="pcol"><div class="pbar">${seg(d.hard,"var(--hard)","open hard")}${seg(d.warn,"var(--warn)","open warn")}${seg(d.style,"#8b97a6","open style")}${seg(d.closed,"var(--ok)","addressed")}</div><div class="plabel">${esc(d.label)}</div></div>`;
+    }).join("");
+    const last = progressSeries[progressSeries.length-1];
+    const tot = last.hard+last.warn+last.style+last.closed || 1;
+    $("modal-body").innerHTML = `<h3>Critic progress</h3>
+      <p class="muted">Each bar is one checkpoint (repair attempt) — the share of findings open by level vs. addressed. Updates live.</p>
+      <div class="pchart">${bars}</div>
+      <div class="plegend"><span><i style="background:var(--ok)"></i>addressed</span>
+        <span><i style="background:var(--hard)"></i>open hard</span>
+        <span><i style="background:var(--warn)"></i>open warn</span>
+        <span><i style="background:#8b97a6"></i>open style</span></div>
+      <p class="muted">Latest: ${Math.round(100*last.closed/tot)}% addressed · ${last.hard} hard still open.</p>`;
+  }
+  $("modal").style.display = "flex";
+}
+
+// surface a stop (escalation/error) as a persistent red bar + auto-opened details modal
+let lastAlertHtml = "";
+function showAlert(summary, detailHtml){
+  lastAlertHtml = detailHtml;
+  $("alert-bar").className = "";   // red (error/escalate) styling
+  $("alert-bar").innerHTML = `⚠ ${esc(summary)} — click for details <span class="x">✕</span>`;
+  $("alert-bar").style.display = "block";
+  openModal(detailHtml);   // open once so it can't be missed; bar stays to reopen
+}
+function sendDecision(choice){
+  fetch("/decision", { method:"POST", headers:{"Content-Type":"application/json"},
+                       body: JSON.stringify({ choice }) });
+  $("alert-bar").style.display = "none";
+  $("modal").style.display = "none";
+}
+
+// formal-gate state: which constraints ran this phase, what each examined, and their violations
+let gateState = { phase:"", checks:[], violations:[], scope:{} };
+let checkPhases = {};   // constraint name -> Set of phases it ran in (across the run)
+function gateStatusFor(name){
+  const vs = gateState.violations.filter(v => v.constraint === name);
+  if(!vs.length) return { icon:"✓", cls:"ok", msgs:[] };
+  const hard = vs.some(v => v.severity === "hard");
+  return { icon: hard?"✗":"!", cls: hard?"hard":"warn", msgs: vs.map(v => `${v.location}: ${v.message}`) };
+}
+function renderGate(){
+  const { phase, checks, violations } = gateState;
+  if(!checks.length){ $("gate").innerHTML = `<span class="muted">${phase?esc(phase)+": no formal checks at this stage":"waiting…"}</span>`; return; }
+  const fail = checks.filter(c => violations.some(v => v.constraint===c)).length;
+  $("gate").innerHTML = `<div style="cursor:pointer" onclick="showGate()">
+    <b>${esc(phase)}</b> · ${checks.length} checks
+    <span class="pill ok">${checks.length-fail} ✓</span>${fail?` <span class="pill hard">${fail} ✗</span>`:""}
+    <div class="muted" style="margin-top:3px">click for details ›</div></div>`;
+}
+function showGate(){
+  const { phase, checks, violations, scope } = gateState;
+  const rows = checks.map(name=>{
+    const s = gateStatusFor(name);
+    const failed = new Set();
+    violations.filter(v=>v.constraint===name).forEach(v=> String(v.location).split(" & ").forEach(id=>failed.add(id)));
+    const tgts = (scope && scope[name]) || [];
+    const examined = tgts.length
+      ? `<details style="padding-left:18px"><summary class="muted" style="cursor:pointer">examined ${tgts.length}:</summary>
+         <div class="muted" style="padding-left:14px;margin-top:3px">` +
+        tgts.map(t=>`<span style="color:${failed.has(t)?'var(--hard)':'var(--ok)'}">${esc(t)}</span>`).join(", ") + `</div></details>`
+      : `<div style="padding-left:18px" class="muted">no applicable items here</div>`;
+    const msgs = s.msgs.length ? `<div style="padding-left:18px" class="muted">${s.msgs.map(m=>esc(m)).join("<br>")}</div>` : "";
+    const ran = [...(checkPhases[name]||[])].join(", ") || phase;
+    return `<div style="margin-bottom:9px"><span class="pill ${s.cls}">${s.icon}</span> <b>${esc(name)}</b>
+      <span class="muted">· ran in: ${esc(ran)}</span>${examined}${msgs}</div>`;
+  }).join("");
+  openModal(`<h3>Formal gate · ${esc(phase)}</h3>
+    <p class="muted">Each constraint, the items it examined (green = passed, red = failed), and the phases it ran in.</p>${rows}`);
+}
+
+// persistent critic history: key -> {sev, loc, msg, fix, phase, status, ops:[]}
+let critiques = new Map();
+const keyOf = f => `${f.location}::${f.message}`;
+function updateCritiques(phase, findings){
+  const cur = new Set((findings||[]).map(keyOf));
+  for(const [k,it] of critiques)
+    if(it.phase===phase && it.status==="open" && !cur.has(k)) it.status="resolved";
+  for(const f of (findings||[])){
+    const k = keyOf(f);
+    if(!critiques.has(k)) critiques.set(k,{sev:f.severity,loc:f.location,msg:f.message,fix:f.suggested_fix,phase,status:"open",ops:[]});
+    else critiques.get(k).status="open";
+  }
+}
+// a finding's location may be "thesis_1" or "thesis_1 | slide 1"; match its node id to the op target
+const locId = loc => String(loc).split("|")[0].trim();
+function attachPatch(ops){
+  for(const op of (ops||[])) for(const it of critiques.values())
+    if(it.status==="open" && locId(it.loc)===op.target && !it.ops.some(o=>o.op===op.op && o.target===op.target))
+      it.ops.push(op);
+}
+function opLabel(o){
+  const d = o.detail ? ` → ${o.detail.slice(0,48)}${o.detail.length>48?"…":""}` : "";
+  return `${o.op}(${o.target})${d}`;
+}
+function renderFeedback(){
+  $("fb-count").textContent = critiques.size;
+  if(!critiques.size){ $("feedback").innerHTML='<span class="muted">—</span>'; return; }
+  const items = [...critiques.values()].sort((a,b)=>(a.status==="open"?0:1)-(b.status==="open"?0:1));
+  $("feedback").innerHTML = items.map(it=>{
+    const sev = `<span class="pill ${it.sev}">${esc(it.sev)}</span>`;          // severity kept always
+    const status = it.status==="resolved" ? '<span class="pill ok">addressed ✓</span>'
+                 : `<span class="pill ${it.sev==="hard"?"hard":"warn"}">open</span>`;
+    const fix = it.fix ? `<br><span class="muted">proposed: ${esc(it.fix)}</span>` : "";
+    const applied = it.ops.length ? `<br><span style="color:var(--ok)">applied: ${it.ops.map(o=>esc(opLabel(o))).join("; ")}</span>` : "";
+    return `<div style="margin-bottom:9px;opacity:${it.status==="resolved"?0.75:1}">
+      ${sev} ${status} <span class="muted">${esc(it.phase)} @ ${esc(it.loc)}</span><br>${esc(it.msg)}${fix}${applied}</div>`;
+  }).join("");
+}
+
+let research = [];
+function renderResearch(){
+  $("research-count").textContent = research.length;
+  if(!research.length){ $("research").innerHTML='<span class="muted">—</span>'; return; }
+  $("research").innerHTML = research.map(d=>`<div style="margin-bottom:6px">
+    ${d.url?`<a href="${esc(d.url)}" target="_blank">${esc(d.title||d.source_id)}</a>`:`<b>${esc(d.source_id)}</b>`}
+    <br><span class="muted">${esc((d.content||"").slice(0,140))}</span></div>`).join("");
+}
+
+function handle(e){
+  log(e);
+  if(e.type==="run_started"){
+    phaseState={}; runStatus="running"; research=[]; network=null; critiques=new Map(); lastIR=null;
+    gateState={phase:"",checks:[],violations:[],scope:{}}; checkPhases={}; progressSeries=[]; judgeSeries=[];
+    history=[]; following=true; viewIndex=0; $("seek").max=0; $("seek").value=0;
+    $("scrub-label").textContent=""; $("changes").textContent="";
+    $("graph").innerHTML=""; $("log").innerHTML=""; $("download").style.display="none"; $("alert-bar").style.display="none";
+    renderPhases(); renderResearch(); renderGate(); renderFeedback(); renderLedger(null); renderOutline(null);
+    return;
+  }
+  if(e.type==="error"){
+    $("status").innerHTML=`<span class="pill hard">error</span>`; runStatus="escalated"; renderPhases();
+    showAlert(`Run error: ${e.message}`, `<h3>Run error</h3>
+      <p class="muted">The run stopped on an error:</p><p>${esc(e.message)}</p>
+      <p class="muted">Often transient (e.g. API overload) — retry. If it persists, the full message is in the run log under <code>runs/</code>.</p>`);
+    return;
+  }
+  if(e.type==="phase_start"){
+    for(const p of PHASES){ if(p===e.phase) break; if(phaseState[p]!=="escalated") phaseState[p]="passed"; }
+    phaseState[e.phase]="active"; renderPhases();
+  }
+  if(e.type==="research_start"){ $("research").innerHTML=`<div class="muted">planning ${(e.queries||[]).length} queries…</div>`; }
+  if(e.type==="research_query"){ $("research").insertAdjacentHTML("afterbegin", `<div class="muted">🔎 ${esc(e.query)}…</div>`); }
+  if(e.type==="research"){ research = research.concat(e.docs||[]); renderResearch(); }
+  if(e.type==="checkpoint"){
+    gateState={phase:e.phase, checks:e.checks||[], violations:e.gate||[], scope:e.scope||{}};
+    for(const c of (e.checks||[])) (checkPhases[c]=checkPhases[c]||new Set()).add(e.phase);
+    renderGate(); updateCritiques(e.phase, e.findings); renderFeedback();
+    recordProgress(e); if(progressOpen) showProgress();   // live chart update
+  }
+  if(e.type==="patch"){ attachPatch(e.ops); renderFeedback(); }
+  if(e.type==="awaiting_decision"){
+    runStatus="paused"; renderPhases();
+    const blockers = (e.blocking||[]).map(v=>`<div style="margin-bottom:8px">
+      <span class="pill ${v.severity}">${esc(v.severity)}</span> <b>${esc(v.constraint)}</b>
+      <span class="muted">@ ${esc(v.location)}</span><br>${esc(v.message)}</div>`).join("");
+    lastAlertHtml = `<h3>Couldn't converge · ${esc(e.phase)}</h3>
+      <p class="muted">After the repair budget, these remain unresolved. Choose how to proceed (it stops on its own in a few minutes if you don't):</p>${blockers}`;
+    $("alert-bar").className = "paused";
+    $("alert-bar").innerHTML = `⏸ <b>${esc(e.phase)}</b> couldn't converge —
+      <button class="decide" data-choice="continue">Finish anyway</button>
+      <button class="decide" data-choice="retry">More attempts</button>
+      <button class="decide" data-choice="stop">Stop</button>`;
+    $("alert-bar").style.display = "block";
+    openModal(lastAlertHtml);
+  }
+  if(e.type==="escalate"){
+    phaseState[e.phase]="escalated"; runStatus="escalated"; renderPhases(); renderGate();
+    const blockers = (e.blocking||[]).map(v=>`<div style="margin-bottom:8px">
+      <span class="pill ${v.severity}">${esc(v.severity)}</span> <b>${esc(v.constraint)}</b>
+      <span class="muted">@ ${esc(v.location)}</span><br>${esc(v.message)}
+      ${v.suggested_fix?`<br><span class="muted">suggested fix: ${esc(v.suggested_fix)}</span>`:""}</div>`).join("");
+    showAlert(`Escalated at ${e.phase} — ${(e.blocking||[]).length} unresolved blocker(s)`,
+      `<h3>Run escalated · ${esc(e.phase)}</h3>
+       <p class="muted">The agent couldn't resolve these within its repair budget, so it stopped rather than ship a flawed deck. Adjust the inputs (a stronger model for the failing step, more repair attempts, or a clearer brief) and re-run.</p>${blockers}`);
+  }
+  if(e.type==="run_done"){
+    if(e.status==="completed") for(const p of PHASES) if(phaseState[p]!=="escalated") phaseState[p]="passed";
+    runStatus = e.status; renderPhases();
+  }
+  if(e.type==="polish"){ judgeSeries.push(e.judge||0); if(judgeOpen) showJudge(); }   // live judge chart
+  if(e.type==="rendered"){ const a=$("download"); a.href="/deck/"+e.filename; a.style.display="inline-block"; }
+  if(e.ir){ pushSnapshot(e); }   // record snapshot + render (live, unless the user scrubbed back)
+}
+
+// populate per-step model dropdowns ("" = main)
+const STEP_MODELS = [["","main"],["claude-opus-4-7","Opus"],["claude-sonnet-4-6","Sonnet"],["claude-haiku-4-5-20251001","Haiku"]];
+document.querySelectorAll("select.sm").forEach(sel=>{ sel.innerHTML = STEP_MODELS.map(([v,l])=>`<option value="${v}">${l}</option>`).join(""); });
+
+// live estimate of total web searches: (seed + needs) × searches/query
+function updateEstimate(){
+  const seed=+$("seedq").value||0, needs=+$("needsq").value||0, spq=+$("spq").value||0;
+  $("search-estimate").textContent = `≈ up to ${(seed+needs)*spq} web searches per run`;
+}
+["seedq","needsq","spq"].forEach(id=> $(id).addEventListener("input", updateEstimate));
+updateEstimate();
+
+// scrubber: step through the deck's evolution (pauses live-follow until "live")
+$("seek").oninput = ()=>{ following=false; viewIndex=Number($("seek").value); renderAt(viewIndex); };
+$("prev").onclick = ()=>{ following=false; viewIndex=Math.max(0,viewIndex-1); $("seek").value=viewIndex; renderAt(viewIndex); };
+$("next").onclick = ()=>{ following=false; viewIndex=Math.min(history.length-1,viewIndex+1); $("seek").value=viewIndex; renderAt(viewIndex); };
+$("live").onclick = ()=>{ following=true; viewIndex=history.length-1; $("seek").value=viewIndex; if(history.length) renderAt(viewIndex); };
+
+// clicking a panel's (i) opens an explanation of that panel
+const PANEL_INFO = {
+  phases: `<h3>Phases</h3>
+    <p><b>What:</b> Progress through the agent's fixed pipeline — intake → structure → expand → detail → finalize.</p>
+    <p><b>How:</b> A state machine advances only when a phase passes its checks; otherwise it repairs or escalates.</p>
+    <p><b>Goal:</b> Make deck-building predictable and auditable — quality is enforced stage by stage, not in one shot.</p>`,
+  timeline: `<h3>Event timeline</h3>
+    <p><b>What:</b> A chronological log of every action — research, drafting, gate checks, repairs, polish.</p>
+    <p><b>How:</b> Each step emits a structured event as it happens (also saved to a run log).</p>
+    <p><b>Goal:</b> Full transparency — see exactly what the agents did and when.</p>`,
+  graph: `<h3>Argument graph</h3>
+    <p><b>What:</b> The deck's logical skeleton — thesis, sections, points and recommendation, linked by "supports" edges.</p>
+    <p><b>How:</b> The planner drafts it from the brief + research; the reviser repairs structural gaps.</p>
+    <p><b>Goal:</b> Ensure the deck is a coherent argument that builds to a recommendation, not a pile of slides. Scrub the timeline to watch it evolve; double-click a node for detail.</p>`,
+  outline: `<h3>Slides &amp; structure</h3>
+    <p><b>What:</b> A slide-by-slide outline — each slide's title, bullets and figures.</p>
+    <p><b>How:</b> Projected from the argument graph + claims ledger at the moment you're viewing.</p>
+    <p><b>Goal:</b> See the actual content taking shape and check that every slide advances the story.</p>`,
+  gate: `<h3>Formal gate</h3>
+    <p><b>What:</b> Deterministic quality checks — figures reconcile, claims are grounded and faithful to sources, no contradictions, required sections present, nothing orphaned.</p>
+    <p><b>How:</b> Code/Z3 constraints run after every change and at each checkpoint; a phase can't advance with hard violations.</p>
+    <p><b>Goal:</b> Guarantee the deck is free of objective defects — the basis of trust for a finance audience. Click the panel for per-check detail.</p>`,
+  feedback: `<h3>Agent feedback (critic)</h3>
+    <p><b>What:</b> An LLM "managing director" review of clarity, flow and persuasiveness — what the formal checks can't see.</p>
+    <p><b>How:</b> The critic raises findings; hard ones block a phase, quality notes guide the final polish; the reviser implements fixes.</p>
+    <p><b>Goal:</b> Push the deck from "not wrong" to "compelling". Cards keep their history and show how each was addressed.</p>`,
+  ledger: `<h3>Claims ledger</h3>
+    <p><b>What:</b> Every quantitative fact in the deck, with its value and source.</p>
+    <p><b>How:</b> Extracted from grounded material during the expand phase and verified by the gate.</p>
+    <p><b>Goal:</b> Ensure every number is real and traceable — no hallucinated figures, which is what sinks finance decks.</p>`,
+  research: `<h3>Research sources</h3>
+    <p><b>What:</b> The documents gathered from the web (and your data) that ground the deck's facts.</p>
+    <p><b>How:</b> Research steps search per query and store each result with its source/URL.</p>
+    <p><b>Goal:</b> Base claims on real, citable sources rather than the model's memory.</p>`,
+};
+// how each phase step is performed
+const PHASE_INFO = {
+  intake: `<h3>Intake</h3>
+    <p>Seeds the deck with context. The agent turns your brief into a few web-search queries, runs them, and stores the results — with their sources — in the Source Index.</p>
+    <p>Nothing about the deck is built yet; this only gathers material so the structure that follows is informed rather than guessed. Its checkpoint is light, since there's no formal structure to verify.</p>`,
+  structure: `<h3>Structure</h3>
+    <p>Builds the deck's skeleton. The <b>planner</b> reads the brief plus the intake research and returns an argument graph as structured data: a thesis, the sections a finance deck expects (including Risks), supporting points, and a recommendation, connected by "supports" edges.</p>
+    <p>The checkpoint runs the structural checks (required sections present, thesis &amp; recommendation supported, nothing orphaned) plus an LLM critique of the argument; the reviser repairs issues until they clear or the fix budget is reached.</p>`,
+  expand: `<h3>Expand</h3>
+    <p>Fills in the facts. A <b>needs-research</b> step derives the specific questions the outline still needs answered and searches the web for them; then a <b>claims</b> step extracts grounded quantitative claims from all gathered material and attaches each to the relevant slide.</p>
+    <p>The checkpoint verifies those claims — arithmetic reconciles, every figure is grounded and faithful to its source, no cross-slide contradictions — alongside critique, repairing until clean.</p>`,
+  detail: `<h3>Detail</h3>
+    <p>Closes the deck one slide at a time. For each slide it runs a <b>full-gate</b> checkpoint, re-verifying the whole deck so a later fix can't silently break an earlier slide, while the critic reviews that slide for clarity and on-message content.</p>
+    <p>Figures shown on a slide are pulled from the verified ledger, never re-typed, so the rendered numbers match exactly what the gate checked.</p>`,
+  finalize: `<h3>Finalize</h3>
+    <p>A whole-deck pass. The full formal gate runs once more, then the clean deck enters a judge-driven <b>polish</b> loop: the critic suggests improvements, the reviser applies them, and a quality judge scores the narrative — stopping when the score plateaus (diminishing returns).</p>
+    <p>The finished deck is then rendered to a PowerPoint file you can download.</p>`,
+};
+document.addEventListener("click", e => {
+  const p = e.target.closest && e.target.closest(".pinfo");
+  if(!p) return;
+  e.stopPropagation();
+  if(p.dataset.p && PANEL_INFO[p.dataset.p]) openModal(PANEL_INFO[p.dataset.p]);
+  else if(p.dataset.ph && PHASE_INFO[p.dataset.ph]) openModal(PHASE_INFO[p.dataset.ph]);
+});
+
+$("alert-bar").onclick = e => {
+  const d = e.target.closest(".decide");
+  if(d){ sendDecision(d.dataset.choice); return; }                          // resolve a paused run
+  if(e.target.classList.contains("x")) $("alert-bar").style.display="none"; // dismiss
+  else openModal(lastAlertHtml);                                            // reopen details
+};
+
+$("track-progress").onclick = e => { e.stopPropagation(); showProgress(); };
+$("ph-critic").onclick = e => { e.stopPropagation(); showProgress(); };
+$("ph-judge").onclick = e => { e.stopPropagation(); showJudge(); };
+
+$("open-settings").onclick = ()=> $("settings-modal").style.display="flex";
+$("settings-close").onclick = ()=> $("settings-modal").style.display="none";
+for(const m of ["modal","settings-modal"]) $(m).onclick = ev => { if(ev.target===$(m)){ $(m).style.display="none"; if(m==="modal") progressOpen=judgeOpen=false; } };
+
+// clicking an (i) shows its role description (and must NOT activate the label's dropdown)
+function showInfo(el){
+  const pop = $("infopop");
+  pop.textContent = el.getAttribute("title") || "";
+  const r = el.getBoundingClientRect();
+  pop.style.left = Math.min(r.right + 8, innerWidth - 272) + "px";
+  pop.style.top = r.top + "px";
+  pop.style.display = "block";
+}
+$("settings-modal").addEventListener("click", e => {
+  const i = e.target.closest && e.target.closest(".info");
+  if(i){ e.preventDefault(); e.stopPropagation(); showInfo(i); }   // preventDefault stops the <label> opening the select
+});
+document.addEventListener("click", e => {
+  if(!(e.target.classList && e.target.classList.contains("info"))) $("infopop").style.display="none";
+});
+
+function connect(){
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = ()=> $("status").textContent="ready";
+  ws.onclose = ()=>{ $("status").textContent="disconnected — retrying…"; setTimeout(connect, 1500); };
+  ws.onmessage = ev => handle(JSON.parse(ev.data));
+}
+connect();
+renderPhases();
+
+$("run").onclick = async () => {
+  $("run").disabled = true;
+  try {
+    await fetch("/run", { method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ brief:$("brief").value, slides:Number($("slides").value),
+        demo:$("demo").checked, no_research:$("noresearch").checked, model:$("model").value,
+        seed_queries:Number($("seedq").value), needs_queries:Number($("needsq").value),
+        searches_per_query:Number($("spq").value), critic_new_per_pass:Number($("critic_new").value),
+        max_fix:Number($("max_fix").value),
+        research_model:$("m_research").value, planner_model:$("m_planner").value,
+        claims_model:$("m_claims").value, critic_model:$("m_critic").value,
+        reviser_model:$("m_reviser").value, judge_model:$("m_judge").value,
+        title:"Investment Memo" }) });
+  } finally { setTimeout(()=>$("run").disabled=false, 1500); }
+};
+</script>
+</body>
+</html>

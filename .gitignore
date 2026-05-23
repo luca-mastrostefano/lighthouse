@@ -1,0 +1,10 @@
+.env
+.DS_Store
+.venv/
+__pycache__/
+*.pyc
+*.pptx
+.pytest_cache/
+*.egg-info/
+runs/
+*.jsonl
