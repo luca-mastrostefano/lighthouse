@@ -118,7 +118,7 @@ class _RampJudge:
 
     def __init__(self):
         self.calls = 0
-        self._scores = [0.6, 0.8, 0.9, 0.9, 0.9, 0.9]
+        self._scores = [0.5, 0.65, 0.75, 0.85, 0.85, 0.85]
 
     def score(self, ir):
         s = self._scores[min(self.calls, len(self._scores) - 1)]
@@ -190,6 +190,28 @@ def test_polish_runs_despite_a_preexisting_waived_hard_violation():
 
     assert [e for e in res.trace if e.event == "polish"]  # polish ran (didn't break on round 1)
     assert res.ir.node("thesis").text == "AcmeCo will double EBITDA by FY27."  # narrative improved
+
+
+def test_polish_rejects_an_edit_that_lowers_the_judge_score():
+    # 0.62 -> a candidate scoring 0.52 must be discarded, not kept (polish never descends)
+    class _DropJudge:
+        def __init__(self):
+            self.calls = 0
+
+        def score(self, ir):
+            self.calls += 1
+            return 0.62 if self.calls == 1 else 0.52
+
+    def worse_reviser(ir, findings):
+        ir = ir.model_copy(deep=True)
+        ir.node("thesis").text = "A worse thesis."  # clean edit, but the judge scores it lower
+        return ir
+
+    res = Orchestrator(_one_clean_phase(), reviser=worse_reviser, critic=_quality_critic,
+                       judge=_DropJudge()).run(DeckIR(title="x"))
+
+    assert not [e for e in res.trace if e.event == "polish"]      # nothing kept
+    assert res.ir.node("thesis").text != "A worse thesis."        # the lowering edit was discarded
 
 
 def test_polish_emits_judge_score_even_when_no_edit_is_kept():

@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Literal
 
 from lighthouse.ir import DeckIR
-from lighthouse.loop.controller import Judge, plateaued
+from lighthouse.loop.controller import Judge
 from lighthouse.verify import (
     Constraint,
     Violation,
@@ -207,30 +207,30 @@ class Orchestrator:
             i += 1
 
     def _polish(self, ir: DeckIR, trace: list[TraceEntry]) -> DeckIR:
-        """Finalize handoff: the phases made the deck defect-free; the judge now drives
-        quality. Keep applying critique improvements until the judge score plateaus (or we
-        run out of findings/budget). A polish edit that would regress the formal gate is
-        discarded, so the deck stays clean."""
+        """Finalize handoff: the phases made the deck defect-free; the judge now drives quality.
+        Apply critique improvements, but KEEP an edit only if it RAISES the judge score and does
+        not regress the formal gate -- so polish climbs the gradient and never ships a deck worse
+        than it started. Stop when an edit can't beat the current score (diminishing returns)."""
         if self.judge is None:
             return ir
-        scores: list[float] = []
+        score = self.judge.score(ir)
         for _ in range(self.max_polish_iterations):
-            score = self.judge.score(ir)  # always scored -> always emitted, so the UI sees it
-            scores.append(score)
-            if plateaued(scores, self.plateau_patience, self.plateau_epsilon):
-                self._emit("polish", "finalize", ir, judge=score, kept=False, reason="score plateaued")
-                break
             findings = self.critic(ir, "finalize") if self.critic else []
             if not findings:
                 self._emit("polish", "finalize", ir, judge=score, kept=False, reason="no further findings")
                 break
             before = hard_count(run_all(ir))  # the deck may enter polish with waived hard violations
             candidate = self.reviser(ir, findings)
-            if hard_count(run_all(candidate)) > before:  # discard only edits that make the gate WORSE
+            if hard_count(run_all(candidate)) > before:  # discard edits that make the gate WORSE
                 self._emit("polish", "finalize", ir, judge=score, kept=False,
                            reason="edit discarded — would regress the formal gate")
                 break
-            ir = candidate
+            cand_score = self.judge.score(candidate)
+            if cand_score <= score + self.plateau_epsilon:  # no real quality gain -> keep the better deck
+                self._emit("polish", "finalize", ir, judge=score, kept=False,
+                           reason=f"edit discarded — judge {cand_score:.2f} did not beat {score:.2f}")
+                break
+            ir, score = candidate, cand_score
             trace.append(TraceEntry("finalize", "polish", 0, f"judge={score:.2f}"))
             self._emit("polish", "finalize", ir, judge=score, kept=True, reason="improvement kept")
         return ir

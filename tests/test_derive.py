@@ -51,16 +51,16 @@ CLAIMS_OUT = {
 }
 
 
-def _writer(headline, *figure_ids):
-    return {"headline": headline, "figure_claim_ids": list(figure_ids),
-            "bullets": [f"{headline} — first supporting point.", "A second connected point."]}
+def _writer(*figure_ids):
+    return {"figure_claim_ids": list(figure_ids),
+            "bullets": ["A first supporting point.", "A second connected point."]}
 
 
 def test_generated_deck_runs_process_to_clean_completion():
     # call order: seed, blueprint, planner, needs, claims, then one slide writer per slide (5)
-    writers = [_writer("Durable growth"), _writer("Financial performance"),
-               _writer("Revenue is compounding", "rev_fy24", "rev_fy23", "rev_growth_fy24"),
-               _writer("Key risks"), _writer("Recommendation")]
+    # writer for the revenue slide keeps the planner's title and picks its figures
+    writers = [_writer(), _writer(), _writer("rev_fy24", "rev_fy23", "rev_growth_fy24"),
+               _writer(), _writer()]
     fake = FakeLLM([SEED_QUERIES, BLUEPRINT_OUT, PLANNER_OUT, NEEDS_QUERIES, CLAIMS_OUT, *writers])
     provider = FakeResearchProvider()  # no extra docs; claims ground in user data
     steps = finance_steps(fake, provider, brief="Assess AcmeCo for investment.",
@@ -72,9 +72,9 @@ def test_generated_deck_runs_process_to_clean_completion():
     assert hard_count(run_all(res.ir)) == 0
     assert len(fake.calls) == 10  # seed, blueprint, planner, needs, claims, + 5 slide writers
     assert provider.queries  # research steps actually ran
-    # the writer fleshed each slide out: a real headline + connected bullets, figures kept
+    # the planner's title stays; the writer adds evidence beneath it and keeps the figures
     rev = res.ir.node("pt_revenue")
-    assert rev.text == "Revenue is compounding"
+    assert rev.text == "Revenue grew 6.7% YoY."  # planner's title, not rewritten by the writer
     assert sum(1 for n in res.ir.nodes if n.kind == "evidence" and n.slide == 3) == 2
     # the generated ledger still flows through to renderable, ledger-tied slides
     figs = [f for s in build_slides(res.ir) for f in s.figures]

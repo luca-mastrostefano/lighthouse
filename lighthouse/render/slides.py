@@ -8,12 +8,34 @@ the values the gate checked.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from lighthouse.ir import DeckIR
 
 # higher rank -> better slide title
 _TITLE_RANK = {"thesis": 5, "section": 4, "recommendation": 3, "point": 2, "evidence": 1}
+
+
+def _fit(text: str, limit: int) -> str:
+    """Render-time cap so a slide never gets a giant title/bullet, whoever wrote the node
+    (writer, reviser, or planner). Keep WHOLE sentences up to `limit` -- so a capped line ends
+    cleanly, not mid-word. Only ellipsize when a single sentence itself overruns, and then at a
+    clause/word boundary."""
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text
+    kept = ""
+    for s in re.split(r"(?<=[.!?])\s+", text):
+        cand = f"{kept} {s}".strip() if kept else s
+        if kept and len(cand) > limit:
+            return kept              # drop the trailing sentence that wouldn't fit -- no "…"
+        kept = cand
+        if len(kept) > limit:
+            break                    # the first sentence alone overruns -> ellipsize below
+    head = text[:limit]
+    cut = max(head.rfind(", "), head.rfind("; "))   # prefer a clause boundary
+    return (head[:cut] if cut > limit * 0.6 else head.rsplit(" ", 1)[0]) + "…"
 
 
 @dataclass
@@ -55,8 +77,8 @@ def build_slides(ir: DeckIR) -> list[SlideSpec]:
         specs.append(
             SlideSpec(
                 slide=slide_no,
-                title=title_node.text,
-                bullets=[n.text for n in rest],
+                title=_fit(title_node.text, 90),
+                bullets=[_fit(n.text, 150) for n in rest],
                 figures=figures,
             )
         )

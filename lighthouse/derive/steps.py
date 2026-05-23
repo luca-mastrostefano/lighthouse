@@ -35,6 +35,11 @@ EDGE DIRECTION (important): an edge {"src","dst","relation":"supports"} means sr
 dst — point it FROM the supporting item TO what it supports. So: each point → its section,
 each section → the thesis, and the key points → the recommendation. The thesis and the
 recommendation must be on the receiving (dst) end — they are supported, never the source.
+Each slide has ONE lead node whose text is that slide's TITLE — write it as a sharp assertion
+(the slide's takeaway), at most ~12 words. These titles are FINAL: the later writer fills in
+each slide's evidence beneath them but does not change them, so author the full set as a
+coherent sequence — read top to bottom, the titles must narrate the analysis as it unfolds
+(the 'ghost-deck' test), each following from the last and setting up the next.
 Keep node text concise and qualitative: state each point in words and do NOT embed specific
 figures or percentages — those are captured separately as grounded claims in the next phase
 (and rendered onto the slides from there)."""
@@ -57,10 +62,13 @@ Conventions (follow exactly):
 
 BLUEPRINT_SYSTEM = """You are a managing director scoping an investment deck. From the brief
 (and research), decide the deck's TYPE -- e.g. investment memo, market scan, due diligence,
-strategic review -- and propose its section ARCHITECTURE: an ordered list of sections, each
-with a one-line purpose, forming a coherent finance narrative tailored to THIS brief (not a
-generic template). Aim for about {n} sections to fit a ~{n_slides}-slide deck. Always include
-a Risks section, and end with a recommendation/conclusion appropriate to the deck type.
+strategic review -- and propose its section ARCHITECTURE as a NARRATIVE ARC: an ordered list
+of sections that tells the evolution of the analysis (setup → evidence → tension → resolution),
+each building on the previous, tailored to THIS brief (not a generic template). Phrase each
+section "title" as the ASSERTION that section makes (a takeaway that moves the story forward),
+not a bare topic label; "purpose" is its one-line role. Aim for about {n} sections to fit a
+~{n_slides}-slide deck. Always include a Risks section, and end with a recommendation/conclusion.
+Read in order, the section titles should narrate the argument.
 Return ONLY JSON: {{"deck_type": "...", "sections": [{{"title": "...", "purpose": "..."}}]}}."""
 
 BLUEPRINT_SCHEMA = {
@@ -73,32 +81,32 @@ BLUEPRINT_SCHEMA = {
     "required": ["deck_type", "sections"],
 }
 
-WRITER_SYSTEM = """You are writing ONE slide of an investment deck. You are given the slide's
-current skeleton point(s), the deck thesis, the grounded figures available for this slide, and
-research context. Turn the skeleton into a finished slide:
-  - "headline": a punchy slide headline -- newspaper-style, AT MOST ~12 words, with NO trailing
-    period and NO specific figures or percentages (numbers belong to the figures). State the
-    slide's single takeaway; never a sentence-long paragraph.
-  - "bullets": 3-5 supporting points that connect into a coherent argument advancing the
-    thesis. Each bullet is ONE concise sentence (~20 words, one idea) -- a slide bullet, NOT a
-    paragraph; never pack multiple sentences or clauses into one. Use concrete figures, but ONLY values that
+WRITER_SYSTEM = """You are building ONE slide of an investment deck. Its TITLE is already fixed
+by the deck's narrative (given as SLIDE TITLE) — do NOT rewrite or restate it. Your job is the
+EVIDENCE that supports and develops that title. Given the title, the deck thesis, the grounded
+figures available, and research context, produce:
+  - "bullets": 3-5 supporting points that prove/develop the SLIDE TITLE and connect into a
+    coherent argument. Each bullet is ONE short, COMPLETE sentence of at most ~15 words, one
+    idea -- a slide bullet, never a paragraph; do not pack multiple clauses into one.
+    GOOD: "Tier-1 suppliers hold margins through technology moats."
+    BAD: "Tier-1 suppliers escape commoditization because of scale, patents, and pricing power,
+    while OEMs face margin compression and ...". Use concrete figures, but ONLY values that
     appear in AVAILABLE FIGURES, quoted as written. NEVER introduce a number, percentage,
-    range, or money amount that is not in AVAILABLE FIGURES (no remembered or invented
-    figures). If a point needs a number you do not have, make it qualitatively.
+    range, or money amount that is not in AVAILABLE FIGURES. If a point needs a number you do
+    not have, make it qualitatively.
   - "figure_claim_ids": the ids (from AVAILABLE FIGURES) of the numbers worth showing as a
-    chart or callout card (in addition to any you cite in the bullets).
+    chart or callout card.
 Every figure on the slide is verified against the ledger, so a number that is not in AVAILABLE
-FIGURES will be rejected. Only reference figure ids that appear in AVAILABLE FIGURES.
-Return ONLY JSON: {"headline": "...", "bullets": ["..."], "figure_claim_ids": ["..."]}."""
+FIGURES will be rejected.
+Return ONLY JSON: {"bullets": ["..."], "figure_claim_ids": ["..."]}."""
 
 WRITER_SCHEMA = {
     "type": "object",
     "properties": {
-        "headline": {"type": "string"},
         "bullets": {"type": "array", "items": {"type": "string"}},
         "figure_claim_ids": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["headline", "bullets"],
+    "required": ["bullets"],
 }
 
 PLANNER_SCHEMA = {
@@ -203,8 +211,10 @@ def planner_step(llm: LLMClient, brief: str, index: SourceIndex, n_slides: int =
         arch = ""
         if blueprint and blueprint.get("sections"):  # follow the proposed architecture
             lines = "\n".join(f"- {s.get('title')}: {s.get('purpose', '')}" for s in blueprint["sections"])
-            arch = (f"\n\nPROPOSED ARCHITECTURE ({blueprint.get('deck_type', 'deck')}) — build the "
-                    f"outline to follow this section structure:\n{lines}")
+            arch = (f"\n\nPROPOSED ARCHITECTURE ({blueprint.get('deck_type', 'deck')}) — follow this "
+                    f"section arc in order:\n{lines}\nThe slide titles, read top to bottom, must "
+                    f"narrate this analysis as it unfolds (the 'ghost-deck' test): each title an "
+                    f"assertion that follows from the previous and sets up the next.")
         user = (f"{base}\n\nThe deck should be about {n_slides} slides — scale the number of "
                 f"sections and supporting points to fill that, and set each node's \"slide\" to "
                 f"a number from 1 to {n_slides}.{arch}")
@@ -239,24 +249,6 @@ def claims_step(llm: LLMClient, index: SourceIndex):
 _LEAD_RANK = {"thesis": 5, "section": 4, "recommendation": 3, "point": 2, "evidence": 1}
 
 
-def _headline(text: str, limit: int = 90) -> str:
-    """Safety net for a runaway headline: keep the first sentence only, drop the trailing
-    period, and hard-cap the length at a word boundary so it can never overflow the slide."""
-    text = (text or "").strip().split(". ")[0].rstrip(".").strip()
-    if len(text) > limit:
-        text = text[:limit].rsplit(" ", 1)[0] + "…"
-    return text
-
-
-def _bullet(text: str, limit: int = 150) -> str:
-    """Keep a bullet to a single, slide-sized idea: first sentence only, hard-capped at a word
-    boundary so a paragraph-length bullet can't run off the slide."""
-    text = (text or "").strip().split(". ")[0].strip()
-    if len(text) > limit:
-        text = text[:limit].rsplit(" ", 1)[0] + "…"
-    return text
-
-
 def _absorb_into(ir: DeckIR, drop_id: str, lead_id: str) -> None:
     """Remove a node but keep the graph connected: re-point its edges onto the slide's lead,
     so whatever it supported (or was supported by) still ties in -- no orphans, no broken
@@ -273,7 +265,7 @@ def _absorb_into(ir: DeckIR, drop_id: str, lead_id: str) -> None:
     ir.nodes = [n for n in ir.nodes if n.id != drop_id]
 
 
-def slide_writer_step(llm: LLMClient, index: SourceIndex, slide_no: int):
+def slide_writer_step(llm: LLMClient, index: SourceIndex, slide_no: int, blueprint: dict | None = None):
     """Detail-phase writer: turn one slide's skeleton point(s) into a real slide -- a sharp
     headline, connected supporting bullets, and the ledger figures worth showing. The result
     is gated like everything else, and numbers stay in claims so the renderer can't invent any."""
@@ -287,19 +279,23 @@ def slide_writer_step(llm: LLMClient, index: SourceIndex, slide_no: int):
         thesis = next((n.text for n in ir.nodes if n.kind == "thesis"), "")
         figures = "\n".join(f"- {c.id}: {c.metric} {c.period} = {c.value} {c.unit}"
                             for c in ir.claims if c.id in avail_set) or "(none)"
-        points = "\n".join(f"- {n.text}" for n in slide_nodes)
-        user = (f"DECK THESIS: {thesis}\n\nSLIDE {slide_no} CURRENT POINT(S):\n{points}\n\n"
+        other = "\n".join(f"- {n.text}" for n in slide_nodes if n.id != lead.id) or "(none)"
+        arc = ""
+        if blueprint and blueprint.get("sections"):  # context: where this title sits in the story
+            beats = " → ".join(s.get("title", "") for s in blueprint["sections"])
+            arc = f"\n\nDECK NARRATIVE ARC (for context): {beats}"
+        user = (f"DECK THESIS: {thesis}{arc}\n\nSLIDE TITLE (fixed — support it, do NOT rewrite it):\n"
+                f"{lead.text}\n\nOTHER SKELETON POINTS:\n{other}\n\n"
                 f"AVAILABLE FIGURES (reference by id):\n{figures}\n\nRESEARCH:\n{index.corpus()}")
         out = llm.complete_tool(WRITER_SYSTEM, user, WRITER_SCHEMA, max_tokens=2048)
 
         for n in [n for n in slide_nodes if n.id != lead.id]:  # fold old points into the lead
             _absorb_into(ir, n.id, lead.id)
-        if lead.kind != "section":  # keep section-divider titles -- they're structural
-            lead.text = _headline(out.get("headline", "")) or lead.text
+        # the planner's title stays -- the writer only supplies the evidence beneath it
         chosen = [cid for cid in out.get("figure_claim_ids", []) if cid in avail_set]
         lead.claim_ids = list(dict.fromkeys(chosen)) or available[:3]  # don't drop the figures
-        bullets = [_bullet(b) for b in out.get("bullets", []) if isinstance(b, str) and b.strip()][:5]
-        for i, text in enumerate(b for b in bullets if b):
+        bullets = [b.strip() for b in out.get("bullets", []) if isinstance(b, str) and b.strip()][:5]
+        for i, text in enumerate(bullets):
             bid = f"s{slide_no}_b{i}"
             ir.nodes.append(ArgumentNode(id=bid, kind="evidence", text=text, slide=slide_no))
             ir.edges.append(Edge(src=bid, dst=lead.id, relation="supports"))
@@ -335,6 +331,6 @@ def finance_steps(llm: LLMClient, provider: ResearchProvider, brief: str, data: 
         "expand": [needs_research_step(provider, research_llm, index, k=needs_queries, observer=observer),
                    claims_step(claims_llm, index)],
         # one writer per slide -> each closes (and is gated as) a real, detailed slide
-        "detail": [slide_writer_step(writer_llm, index, i) for i in range(1, n_slides + 1)],
+        "detail": [slide_writer_step(writer_llm, index, i, blueprint) for i in range(1, n_slides + 1)],
         "finalize": [],
     }

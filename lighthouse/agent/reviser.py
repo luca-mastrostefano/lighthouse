@@ -32,7 +32,10 @@ full node/edge outline, return ONLY a JSON patch using any of these keys:
 relation is supports|depends_on; kind is thesis|section|point|evidence|recommendation.
 To fix an unsupported thesis/recommendation, add a supporting edge (and a point node if
 needed); to fix a missing recommendation, retype the node that holds the recommendation
-prose. Change only what the violations require."""
+prose. Change only what the violations require.
+Any text you write (set_text / add_nodes) is rendered onto a slide: keep it SHORT and complete
+-- a title is at most ~12 words, a point/evidence node one short sentence (~15 words). Never
+write a paragraph or pile clauses into one node."""
 
 PATCH_SCHEMA = {
     "type": "object",

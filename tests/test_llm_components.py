@@ -228,6 +228,18 @@ def test_critic_findings_become_violations():
     assert findings[1].severity == "warn"  # invalid severity clamped
 
 
+def test_critic_tolerates_malformed_findings():
+    # the model returns a bare string and a non-list among findings -> skipped, no crash
+    fake = FakeLLM([{"findings": [
+        "buries the lede",  # a string, not an object
+        {"severity": "warn", "location": "rec", "message": "weak"},
+    ]}])
+    findings = LLMCritic(fake)(build_gold_deck(), "finalize")
+    assert [f.location for f in findings] == ["rec"]  # only the well-formed one survives
+
+    assert LLMCritic(FakeLLM([{"findings": "not a list"}]))(build_gold_deck(), "finalize") == []
+
+
 def test_checkpoint_critic_blocks_then_reviser_clears_it():
     """A hard critique finding blocks the phase; an LLM reviser patch clears it."""
     critic = LLMCritic(FakeLLM([

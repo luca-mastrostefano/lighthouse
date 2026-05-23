@@ -80,12 +80,17 @@ class LLMCritic:
             add = (f"Add at most {self.max_new} genuinely new, important contradictions, not minor nits."
                    if self.max_new > 0 else "Do NOT add any new findings; only re-check the prior ones.")
             user = (f"{focus_note}{outline}\n\nPREVIOUSLY RAISED — re-check each and KEEP it only if it "
-                    f"still applies (drop if the latest text resolves it). {add}\n{listed}")
+                    f"still applies (drop if the latest text resolves it). If it still applies, repeat "
+                    f"it with the SAME location and message text verbatim — do NOT rephrase, so it can "
+                    f"be tracked as the same issue. {add}\n{listed}")
         # whole-deck review (esp. at finalize) can list many findings -- give the tool room
         data = self.llm.complete_tool(CRITIC_SYSTEM.format(phase=phase_name), user, FINDINGS_SCHEMA,
                                       max_tokens=8192)
+        raw = data.get("findings", []) if isinstance(data, dict) else []
         findings: list[Violation] = []
-        for f in data.get("findings", []):
+        for f in raw if isinstance(raw, list) else []:
+            if not isinstance(f, dict):  # tolerate a malformed finding (e.g. a bare string)
+                continue
             severity = f.get("severity", "warn")
             findings.append(
                 Violation(

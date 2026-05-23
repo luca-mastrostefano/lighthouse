@@ -352,6 +352,7 @@ function closeModal(){ $("modal").style.display = "none"; progressOpen = false; 
 // per-step progress: critic convergence for the phase (+ judge score for finalize, research for intake/expand)
 let judgeSeries = [];
 let blueprint = null;  // proposed deck architecture (deck_type + sections), shown in the structure step
+let detailSlides = {};  // per-slide: the LAST detail checkpoint's actual open findings (ground truth)
 let researchByPhase = {};   // phase -> {queries, docs}
 function _bumpResearch(phase, q, d){
   const r = researchByPhase[phase] = researchByPhase[phase] || {queries:0, docs:0};
@@ -388,24 +389,25 @@ function showStepProgress(phase){
     html += `<p class="muted">Judge score (0–1) at each polish round — <b>blue</b> = improvement kept, <b>grey</b> = stopped (plateau, no findings, or the edit would regress the gate). Hover a bar for the reason.</p><div class="pchart">${bars}</div>`;
   }
   const legend = `<div class="plegend"><span><i style="background:var(--ok)"></i>addressed</span><span><i style="background:var(--hard)"></i>hard</span><span><i style="background:var(--warn)"></i>warn</span></div>`;
-  if(hasCritic && phase==="detail"){
-    // detail runs one checkpoint per slide (attempt resets to 0 per slide) — collapse the
-    // long per-attempt sequence into one bar per slide (its final state + attempt count).
-    const slides = [];
-    for(const d of series){ if(d.attempt===0 || !slides.length) slides.push([]); slides[slides.length-1].push(d); }
-    const clean = slides.filter(g => { const d=g[g.length-1]; return d.hard+d.warn+d.style===0; }).length;
-    const bars = slides.map((g,i)=>{
-      const d=g[g.length-1], total=d.hard+d.warn+d.style+d.closed||1, pct=n=>100*n/total;
+  const detailNums = Object.keys(detailSlides).map(Number).sort((a,b)=>a-b);
+  if(phase==="detail" && detailNums.length){
+    // one bar per slide showing its LAST attempt's actual open findings (ground truth) -- a
+    // slide is "clean" only if its final checkpoint had zero open findings.
+    const clean = detailNums.filter(s => { const d=detailSlides[s]; return d.hard+d.warn+d.style===0; }).length;
+    const bars = detailNums.map(s=>{
+      const d=detailSlides[s], open=d.hard+d.warn+d.style, total=open||1, pct=n=>100*n/total;
       const seg=(n,c,t)=>n?`<div title="${t}: ${n}" style="height:${pct(n)}%;background:${c}"></div>`:"";
-      return `<div class="pcol"><div class="pbar" title="slide ${i+1} · ${g.length} attempt(s)">${seg(d.hard,"var(--hard)","hard")}${seg(d.warn,"var(--warn)","warn")}${seg(d.style,"#8b97a6","style")}${seg(d.closed,"var(--ok)","addressed")}</div><div class="plabel">s${i+1}${g.length>1?" "+g.length+"×":""}</div></div>`;
+      const body = open===0 ? `<div title="clean" style="height:100%;background:var(--ok)"></div>`
+                            : `${seg(d.hard,"var(--hard)","hard")}${seg(d.warn,"var(--warn)","warn")}${seg(d.style,"#8b97a6","style")}`;
+      return `<div class="pcol"><div class="pbar" title="slide ${s} · ${d.attempts} attempt(s)">${body}</div><div class="plabel">s${s}${d.attempts>1?" "+d.attempts+"×":""}</div></div>`;
     }).join("");
-    html += `<p class="muted">Final state per slide — ${slides.length} slides, ${clean} clean (each is one checkpoint, retried until clean; "·N×" = attempts).</p>
+    html += `<p class="muted">Final state per slide — ${detailNums.length} slides, ${clean} clean. Red/amber = findings still open at the last attempt (didn't converge); green = clean.</p>
       <div class="pchart">${bars}</div>${legend}`;
   } else if(hasCritic){
     html += `<p class="muted">Critic findings at each checkpoint (bars labelled <b>phase·attempt</b>) — open by level vs. addressed.</p>
       <div class="pchart">${_stepBars(series)}</div>${legend}`;
   }
-  if(!r && !hasCritic && !hasJudge && !(phase==="structure"&&blueprint)) html += '<p class="muted">No progress recorded for this step yet.</p>';
+  if(!r && !hasCritic && !hasJudge && !(phase==="structure"&&blueprint) && !(phase==="detail"&&detailNums.length)) html += '<p class="muted">No progress recorded for this step yet.</p>';
   setModalBody(html);
 }
 
@@ -566,7 +568,7 @@ function onEvent(e){
   if(e.type==="run_started"){
     phaseState={}; runStatus="running"; research=[]; network=null; critiques=new Map(); lastIR=null;
     gateState={phase:"",checks:[],violations:[],scope:{}}; checkPhases={}; progressSeries=[]; judgeSeries=[];
-    researchByPhase={}; blueprint=null;
+    researchByPhase={}; blueprint=null; detailSlides={};
     history=[]; following=true; viewIndex=0; $("seek").max=0; $("seek").value=0;
     $("scrub-label").textContent=""; $("changes").textContent="";
     $("graph").innerHTML=""; $("log").innerHTML=""; $("download").style.display="none"; $("alert-bar").style.display="none";
@@ -592,6 +594,10 @@ function onEvent(e){
     for(const c of (e.checks||[])) (checkPhases[c]=checkPhases[c]||new Set()).add(e.phase);
     renderGate(); updateCritiques(e.phase, e.findings); renderFeedback();
     recordProgress(e);
+    if(e.phase==="detail" && e.slide != null){  // truthful per-slide state from THIS checkpoint
+      const f = e.findings || [], c = s => f.filter(x => x.severity===s).length;
+      detailSlides[e.slide] = {attempts:(detailSlides[e.slide]?.attempts||0)+1, hard:c("hard"), warn:c("warn"), style:c("style")};
+    }
     if(progressOpen) showProgress();                       // live overall chart
     if(liveStep===e.phase) showStepProgress(e.phase);      // live per-step chart
   }
