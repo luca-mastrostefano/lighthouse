@@ -201,12 +201,18 @@ def test_complete_tool_doubles_budget_and_retries_on_truncation():
 
     seq, budgets = [_Trunc(), _Good()], []
 
-    def create(**kw):
+    class _Stream:  # complete_tool streams: `with messages.stream(...) as s: s.get_final_message()`
+        def __init__(self, resp): self._resp = resp
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def get_final_message(self): return self._resp
+
+    def stream(**kw):
         budgets.append(kw["max_tokens"])
-        return seq[len(budgets) - 1]
+        return _Stream(seq[len(budgets) - 1])
 
     client = LLMClient(api_key="test")
-    client._ensure_client = lambda: type("C", (), {"messages": type("M", (), {"create": staticmethod(create)})()})()
+    client._ensure_client = lambda: type("C", (), {"messages": type("M", (), {"stream": staticmethod(stream)})()})()
     assert client.complete_tool("s", "u", {"type": "object"}, max_tokens=4096) == {"ok": True}
     assert budgets == [4096, 8192]  # doubled after the first truncation, then succeeded
 
@@ -219,9 +225,14 @@ def test_complete_tool_raises_if_still_truncated_at_the_cap():
     class _Resp:
         stop_reason, content = "max_tokens", []  # always truncated
 
+    class _Stream:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def get_final_message(self): return _Resp()
+
     client = LLMClient(api_key="test")
     client._ensure_client = lambda: type("C", (), {
-        "messages": type("M", (), {"create": staticmethod(lambda **kw: _Resp())})()})()
+        "messages": type("M", (), {"stream": staticmethod(lambda **kw: _Stream())})()})()
     with pytest.raises(ValueError, match="truncated at max_tokens"):
         client.complete_tool("sys", "user", {"type": "object"})
 

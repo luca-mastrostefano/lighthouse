@@ -57,8 +57,9 @@ class LLMClient:
                 raise RuntimeError(
                     "ANTHROPIC_API_KEY is not set; LLMClient cannot make calls."
                 )
-            # generous retries for transient 429/5xx/529; a per-request timeout so a
-            # stalled call (e.g. a hung web search) fails fast instead of hanging forever
+            # generous retries for transient 429/5xx/529. With streaming (see below) the
+            # timeout applies per-chunk (idle), not to the whole generation, so a long but
+            # progressing response won't trip it -- while a genuinely stalled call still fails.
             self._client = Anthropic(api_key=self._api_key, max_retries=4, timeout=120.0)
         return self._client
 
@@ -77,7 +78,8 @@ class LLMClient:
         )
         if tools:
             kwargs["tools"] = tools
-        resp = client.messages.create(**kwargs)
+        with client.messages.stream(**kwargs) as stream:  # stream so a long generation can't time out
+            resp = stream.get_final_message()
         return "".join(
             block.text for block in resp.content if block.type == "text"
         )
@@ -96,7 +98,7 @@ class LLMClient:
         client = self._ensure_client()
         budget = max_tokens
         while True:
-            resp = client.messages.create(
+            with client.messages.stream(  # stream so a long structured generation can't time out
                 model=self.model,
                 max_tokens=budget,
                 system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
@@ -104,7 +106,8 @@ class LLMClient:
                 tools=[{"name": tool_name, "description": "Return the structured result.",
                         "input_schema": schema}],
                 tool_choice={"type": "tool", "name": tool_name},
-            )
+            ) as stream:
+                resp = stream.get_final_message()
             if resp.stop_reason == "max_tokens":  # output didn't fit -> grow the budget and retry
                 if budget >= 32768:
                     raise ValueError(f"structured output still truncated at max_tokens={budget}")
