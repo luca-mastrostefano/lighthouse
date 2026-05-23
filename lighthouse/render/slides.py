@@ -16,6 +16,12 @@ from lighthouse.ir import DeckIR
 # higher rank -> better slide title
 _TITLE_RANK = {"thesis": 5, "section": 4, "recommendation": 3, "point": 2, "evidence": 1}
 
+# Render caps for a title / a bullet. The finalize `fit_text_step` asks the model to shorten any
+# line that overruns these, so they are the target it tightens toward; `_fit` is the last-resort
+# backstop if a line is still over-cap at render time.
+TITLE_LIMIT = 117
+BULLET_LIMIT = 195
+
 
 def _fit(text: str, limit: int) -> str:
     """Render-time cap so a slide never gets a giant title/bullet, whoever wrote the node
@@ -77,8 +83,8 @@ def build_slides(ir: DeckIR) -> list[SlideSpec]:
         specs.append(
             SlideSpec(
                 slide=slide_no,
-                title=_fit(title_node.text, 90),
-                bullets=[_fit(n.text, 150) for n in rest],
+                title=_fit(title_node.text, TITLE_LIMIT),
+                bullets=[_fit(n.text, BULLET_LIMIT) for n in rest],
                 figures=figures,
             )
         )

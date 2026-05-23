@@ -1,15 +1,15 @@
 from lighthouse.derive.steps import (
-    claims_step,
+    compose_step,
     finance_steps,
+    fit_text_step,
     needs_research_step,
-    planner_step,
     seed_research_step,
 )
 
 __all__ = [
-    "claims_step",
+    "compose_step",
     "finance_steps",
+    "fit_text_step",
     "needs_research_step",
-    "planner_step",
     "seed_research_step",
 ]

@@ -21,20 +21,17 @@ def test_happy_path_completes_clean():
     assert res.status == "completed"
     assert all(p.status == "passed" for p in res.phase_results)
     assert hard_count(run_all(res.ir)) == 0
-    # the per-delta gate caught transient violations mid-build (e.g. unsupported thesis)...
-    assert any(e.event == "delta" and e.hard > 0 for e in res.trace)
-    # ...yet every checkpoint ended clean.
-    assert all(e.hard == 0 for e in res.trace if e.event == "checkpoint")
+    assert all(e.hard == 0 for e in res.trace if e.event == "checkpoint")  # every checkpoint clean
 
 
-def test_detail_runs_one_checkpoint_per_slide():
-    orch = Orchestrator(build_finance_phases(gold_steps()), reviser=NOOP_REVISER)
-    res = orch.run(_fresh())
-    detail_checkpoints = [e for e in res.trace if e.phase == "detail" and e.event == "checkpoint"]
-    assert len(detail_checkpoints) == 5
+def test_compose_builds_the_whole_deck_then_verifies_clean():
+    res = Orchestrator(build_finance_phases(gold_steps()), reviser=NOOP_REVISER).run(_fresh())
+    kinds = {n.kind for n in res.ir.nodes}
+    assert {"thesis", "recommendation"} <= kinds  # the whole deck was composed
+    assert hard_count(run_all(res.ir)) == 0       # and verified clean
 
 
-def test_incremental_gate_catches_contradiction_then_checkpoint_fixes_it():
+def test_verify_catches_contradiction_then_reviser_fixes_it():
     steps = gold_steps()
 
     def add_contradiction(ir):
@@ -43,7 +40,7 @@ def test_incremental_gate_catches_contradiction_then_checkpoint_fixes_it():
                                source_ref=SourceRef(source_id="x", span="139M", kind="user_doc")))
         return ir
 
-    steps["expand"].append(add_contradiction)
+    steps["compose"].append(add_contradiction)  # the composed deck contains a contradiction
 
     def drop_contradiction(ir, violations):
         for v in violations:
@@ -56,9 +53,9 @@ def test_incremental_gate_catches_contradiction_then_checkpoint_fixes_it():
 
     res = Orchestrator(build_finance_phases(steps), reviser=drop_contradiction).run(_fresh())
 
-    # caught the instant the bad claim was added...
-    assert any(e.phase == "expand" and e.event == "delta" and e.hard > 0 for e in res.trace)
-    # ...and the expand checkpoint repaired it; the run completed clean.
+    # the whole-deck verify checkpoint caught it...
+    assert any(e.phase == "verify" and e.event == "checkpoint" and e.hard > 0 for e in res.trace)
+    # ...and the reviser cleared it; the run completed clean.
     assert res.status == "completed"
     assert hard_count(run_all(res.ir)) == 0
 
@@ -78,13 +75,13 @@ def test_detail_checkpoint_scopes_gate_to_its_own_slide():
 
 def test_escalates_when_repair_does_not_converge():
     steps = gold_steps()
-    steps["structure"] = [s for s in steps["structure"] if s.__name__ != "add_risks"]
+    steps["compose"] = [s for s in steps["compose"] if s.__name__ != "add_risks"]  # no Risks section
 
     res = Orchestrator(build_finance_phases(steps), reviser=NOOP_REVISER).run(_fresh())
 
     assert res.status == "escalated"
     escalated = [p for p in res.phase_results if p.status == "escalated"]
-    assert escalated and escalated[0].phase == "structure"
+    assert escalated and escalated[0].phase == "verify"  # the whole-deck gate escalates
     assert any(v.constraint == "required_structure" for v in escalated[0].blocking)
 
 

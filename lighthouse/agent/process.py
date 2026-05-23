@@ -32,11 +32,6 @@ from lighthouse.verify import (
     hard_count,
     run_all,
 )
-from lighthouse.verify.consistency import CrossSlideConsistency
-from lighthouse.verify.faithfulness import SourceFaithfulness
-from lighthouse.verify.grounding import AssumptionsFlagged, Grounding
-from lighthouse.verify.numeric import NumericConsistency
-from lighthouse.verify.structure import OrphanSlides, PromisePayoff, RequiredStructure
 
 Step = Callable[[DeckIR], DeckIR]
 Critic = Callable[..., list[Violation]]  # (ir, phase_name, prior_findings) -> findings
@@ -236,15 +231,15 @@ class Orchestrator:
         return ir
 
 
-# --- Standard finance process template -----------------------------------------------
-# (name, constraint scope, checkpoint_per_step). Steps are attached per run.
+# --- Standard finance process template (compose-first) -------------------------------
+# (name, constraint scope, checkpoint_per_step). Steps are attached per run. The deck is
+# COMPOSED whole, then VERIFIED: author first, gate second.
 FINANCE_PHASE_SPEC: list[tuple[str, list[Constraint] | None, bool]] = [
-    ("intake", [], False),  # critic-only: is the brief complete & answerable?
-    ("structure", [RequiredStructure(), PromisePayoff(), OrphanSlides()], False),
-    ("expand", [NumericConsistency(), Grounding(), SourceFaithfulness(),
-                AssumptionsFlagged(), CrossSlideConsistency()], False),
-    ("detail", None, True),  # full gate per closed slide -> guards earlier work
-    ("finalize", None, False),  # full gate, whole deck
+    ("research", [], False),   # seed research -> corpus (critic skips the empty deck)
+    ("compose", [], False),    # one call drafts the whole deck (no gate; critic reviews narrative)
+    ("enrich", [], False),     # research more context against the draft
+    ("verify", None, False),   # full gate over the whole deck + reviser repair
+    ("finalize", None, False),  # final gate + judge polish
 ]
 
 

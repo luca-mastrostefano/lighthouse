@@ -77,10 +77,11 @@ def _close_slide(ir: DeckIR) -> DeckIR:
 
 
 def gold_steps() -> dict[str, list]:
+    # compose-first: the whole deck is built in the compose phase, then verified
     return {
-        "intake": [lambda ir: ir],
-        "structure": [add_core, add_risks, add_recommendation],
-        "expand": [add_rev_fy23, add_rev_fy24, add_growth],
-        "detail": [_close_slide] * 5,  # one checkpoint per slide
+        "research": [lambda ir: ir],
+        "compose": [add_core, add_risks, add_recommendation, add_rev_fy23, add_rev_fy24, add_growth],
+        "enrich": [lambda ir: ir],
+        "verify": [],
         "finalize": [],
     }

@@ -171,9 +171,9 @@
   <div class="sub">Research breadth</div>
   <div class="desc" style="margin:-4px 0 10px">Total web searches ≈ (seed + needs) × searches/query — the main driver of cost and time.</div>
   <div class="setting"><label>Seed queries <input id="seedq" type="number" value="3" min="0" max="10" /></label>
-    <div class="desc">Intake, before any outline exists: the agent writes this many topic queries and searches them; the results decide how the deck is structured. Higher = better-informed outline. 0 = no topic research, structure from your brief alone.</div></div>
+    <div class="desc">Research, before the deck is composed: the agent writes this many topic queries and searches them; the results are the context the deck is composed from. Higher = better-informed deck. 0 = no topic research, compose from your brief alone.</div></div>
   <div class="setting"><label>Needs queries <input id="needsq" type="number" value="5" min="0" max="10" /></label>
-    <div class="desc">Expand, after the outline exists: this many queries are searched to gather the specific figures the slides need — those become the grounded claims in the ledger. Higher = more evidence, fewer ungrounded gaps.</div></div>
+    <div class="desc">Enrich, after the deck is composed: this many queries are searched against the draft to gather facts that strengthen or better ground it. Higher = more evidence, fewer ungrounded gaps.</div></div>
   <div class="setting"><label>Searches / query <input id="spq" type="number" value="5" min="1" max="10" /></label>
     <div class="desc">Depth of each query: the most times the model may call web search to answer a single query (it can refine or follow up). Multiplies the totals above.</div></div>
   <div class="desc" id="search-estimate" style="color:var(--accent); font-weight:600"></div>
@@ -188,11 +188,9 @@
 
   <div class="sub">Model per step (“main” = the model above)</div>
   <div class="grid2">
-    <label><span>research <span class="info" title="Writes web-search queries and reads the results to gather facts. Runs in intake (to inform the outline) and expand (to fill its gaps).">i</span></span> <select class="sm" id="m_research"></select></label>
-    <label><span>structure <span class="info" title="Drafts the deck outline from the brief + research: the thesis, sections, points and recommendation, wired together as the argument graph.">i</span></span> <select class="sm" id="m_planner"></select></label>
-    <label><span>claims <span class="info" title="Extracts grounded quantitative claims from the gathered material and attaches them to the outline — the figures the formal gate then verifies.">i</span></span> <select class="sm" id="m_claims"></select></label>
-    <label><span>writer <span class="info" title="Writes each slide in the detail phase: turns the outline point(s) into a sharp headline and connected supporting bullets, and picks which ledger figures to show. Runs once per slide.">i</span></span> <select class="sm" id="m_writer"></select></label>
-    <label><span>critic <span class="info" title="Reviews the deck like a managing director and raises findings. Hard findings (factual/logical errors) block a phase; quality notes are warnings.">i</span></span> <select class="sm" id="m_critic"></select></label>
+    <label><span>research <span class="info" title="Writes web-search queries and reads the results to gather facts. Runs up front (research) and again against the draft (enrich).">i</span></span> <select class="sm" id="m_research"></select></label>
+    <label><span>compose <span class="info" title="Composes the WHOLE deck in one pass — titles, bullets and grounded figures together — so the narrative coheres. The strongest model belongs here.">i</span></span> <select class="sm" id="m_compose"></select></label>
+    <label><span>critic <span class="info" title="Reviews the deck like a managing director and raises findings. Hard findings (factual/logical errors) block; quality notes are warnings.">i</span></span> <select class="sm" id="m_critic"></select></label>
     <label><span>reviser <span class="info" title="Repairs the deck: turns a violation or finding into a precise patch (fix a value, add an edge, retype a node) applied to the structured deck.">i</span></span> <select class="sm" id="m_reviser"></select></label>
     <label><span>judge <span class="info" title="Scores narrative quality 0–1 during the final polish loop; the agent keeps improving until the score plateaus (diminishing returns).">i</span></span> <select class="sm" id="m_judge"></select></label>
   </div>
@@ -200,7 +198,7 @@
 </div></div>
 
 <script>
-const PHASES = ["intake","structure","expand","detail","finalize"];
+const PHASES = ["research","compose","enrich","verify","finalize"];
 const KIND_COLOR = { thesis:"#f5b73d", section:"#5aa9ff", point:"#8b97a6", evidence:"#4cd07d", recommendation:"#4cd07d" };
 const esc = s => (s??"").toString().replace(/[&<>]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 const $ = id => document.getElementById(id);
@@ -349,11 +347,9 @@ function setModalBody(html){
 }
 function closeModal(){ $("modal").style.display = "none"; progressOpen = false; liveStep = null; }
 
-// per-step progress: critic convergence for the phase (+ judge score for finalize, research for intake/expand)
+// per-step progress: critic convergence for the phase (+ judge score for finalize, research for research/enrich)
 let judgeSeries = [];
-let blueprint = null;  // proposed deck architecture (deck_type + sections), shown in the structure step
-let narration = null;  // the final 'ghost deck' — slide titles in order, shown in the structure step
-let detailSlides = {};  // per-slide: the LAST detail checkpoint's actual open findings (ground truth)
+let narration = null;  // the 'ghost deck' — composed slide titles in order, shown in the compose step
 let researchByPhase = {};   // phase -> {queries, docs}
 function _bumpResearch(phase, q, d){
   const r = researchByPhase[phase] = researchByPhase[phase] || {queries:0, docs:0};
@@ -373,16 +369,11 @@ function showStepProgress(phase){
   const hasJudge = phase === "finalize" && judgeSeries.length > 0;
   const r = researchByPhase[phase];
   let html = `<h3>${esc(phase)} progress</h3>`;
-  if(phase==="structure" && blueprint){  // the proposed deck architecture, before drafting
-    const secs = (blueprint.sections||[]).map((s,i)=>
-      `<div style="margin:4px 0"><b>${i+1}. ${esc(s.title||"")}</b>${s.purpose?` — <span class="muted">${esc(s.purpose)}</span>`:""}</div>`).join("");
-    html += `<p class="muted">Proposed architecture — <b>${esc(blueprint.deck_type||"deck")}</b>, derived from the brief. The planner builds the outline to follow this.</p>${secs}<hr style="border-color:var(--rule);margin:12px 0">`;
-  }
-  if(phase==="structure" && narration){  // the 'ghost deck' — final titles in order
+  if(phase==="compose" && narration){  // the 'ghost deck' — composed titles in order
     const rows = (narration.titles||[]).map(t=>`<div style="margin:3px 0"><span class="muted">${t.slide}.</span> ${esc(t.title||"")}</div>`).join("");
-    html += `<p class="muted">Ghost deck — the final slide titles in order. Read top to bottom they should narrate the analysis; the writer fills each slide's evidence beneath these.</p>${rows}<hr style="border-color:var(--rule);margin:12px 0">`;
+    html += `<p class="muted">Ghost deck — the composed slide titles in order. Read top to bottom they narrate the analysis (opening → evidence → conclusion).</p>${rows}<hr style="border-color:var(--rule);margin:12px 0">`;
   }
-  if(r){  // intake & expand do web research; show what was gathered
+  if(r){  // research & enrich gather web context; show what was gathered
     html += `<p class="muted">Research: ${r.queries} quer${r.queries===1?"y":"ies"} → ${r.docs} document(s) gathered.</p>`;
   }
   if(hasJudge){
@@ -394,25 +385,11 @@ function showStepProgress(phase){
     html += `<p class="muted">Judge score (0–1) at each polish round — <b>blue</b> = improvement kept, <b>grey</b> = stopped (plateau, no findings, or the edit would regress the gate). Hover a bar for the reason.</p><div class="pchart">${bars}</div>`;
   }
   const legend = `<div class="plegend"><span><i style="background:var(--ok)"></i>addressed</span><span><i style="background:var(--hard)"></i>hard</span><span><i style="background:var(--warn)"></i>warn</span></div>`;
-  const detailNums = Object.keys(detailSlides).map(Number).sort((a,b)=>a-b);
-  if(phase==="detail" && detailNums.length){
-    // one bar per slide showing its LAST attempt's actual open findings (ground truth) -- a
-    // slide is "clean" only if its final checkpoint had zero open findings.
-    const clean = detailNums.filter(s => { const d=detailSlides[s]; return d.hard+d.warn+d.style===0; }).length;
-    const bars = detailNums.map(s=>{
-      const d=detailSlides[s], open=d.hard+d.warn+d.style, total=open||1, pct=n=>100*n/total;
-      const seg=(n,c,t)=>n?`<div title="${t}: ${n}" style="height:${pct(n)}%;background:${c}"></div>`:"";
-      const body = open===0 ? `<div title="clean" style="height:100%;background:var(--ok)"></div>`
-                            : `${seg(d.hard,"var(--hard)","hard")}${seg(d.warn,"var(--warn)","warn")}${seg(d.style,"#8b97a6","style")}`;
-      return `<div class="pcol"><div class="pbar" title="slide ${s} · ${d.attempts} attempt(s)">${body}</div><div class="plabel">s${s}${d.attempts>1?" "+d.attempts+"×":""}</div></div>`;
-    }).join("");
-    html += `<p class="muted">Final state per slide — ${detailNums.length} slides, ${clean} clean. Red/amber = findings still open at the last attempt (didn't converge); green = clean.</p>
-      <div class="pchart">${bars}</div>${legend}`;
-  } else if(hasCritic){
+  if(hasCritic){
     html += `<p class="muted">Critic findings at each checkpoint (bars labelled <b>phase·attempt</b>) — open by level vs. addressed.</p>
       <div class="pchart">${_stepBars(series)}</div>${legend}`;
   }
-  if(!r && !hasCritic && !hasJudge && !(phase==="structure"&&(blueprint||narration)) && !(phase==="detail"&&detailNums.length)) html += '<p class="muted">No progress recorded for this step yet.</p>';
+  if(!r && !hasCritic && !hasJudge && !(phase==="compose"&&narration)) html += '<p class="muted">No progress recorded for this step yet.</p>';
   setModalBody(html);
 }
 
@@ -443,7 +420,7 @@ function showProgress(){
     const last = progressSeries[progressSeries.length-1];
     const tot = last.hard+last.warn+last.style+last.closed || 1;
     html = `<h3>Critic progress</h3>
-      <p class="muted">Each bar is one checkpoint, labelled <b>phase·attempt</b> (e.g. st·0 = structure, attempt 0) — the share of findings open by level vs. addressed. Updates live.</p>
+      <p class="muted">Each bar is one checkpoint, labelled <b>phase·attempt</b> (e.g. ve·0 = verify, attempt 0) — the share of findings open by level vs. addressed. Updates live.</p>
       <div class="pchart">${bars}</div>
       <div class="plegend"><span><i style="background:var(--ok)"></i>addressed</span>
         <span><i style="background:var(--hard)"></i>open hard</span>
@@ -474,6 +451,19 @@ function sendDecision(choice){
 // formal-gate state: which constraints ran this phase, what each examined, and their violations
 let gateState = { phase:"", checks:[], violations:[], scope:{} };
 let checkPhases = {};   // constraint name -> Set of phases it ran in (across the run)
+// plain-language description of each formal-gate constraint (shown via the (i) in the gate modal)
+const CHECK_INFO = {
+  numeric_consistency: "Arithmetic identities: every derived figure (a growth rate, a sum of parts) must recompute from its inputs within tolerance.",
+  grounding: "Every quantitative claim must be either sourced (cites a span) or derived from other claims — no free-floating numbers.",
+  assumptions_flagged: "Surfaces any claim resting on an assumption rather than a source, so it is visible rather than buried (a warning, not a blocker).",
+  prose_grounding: "Every figure written into a slide's text must trace back to a claim in the ledger — slides cannot state numbers the ledger does not hold.",
+  source_faithfulness: "A claim's value must actually appear in its cited source span (tolerant of phrasing like '9 percentage points' or 'two-thirds'); an LLM adjudicates odd cases.",
+  cross_slide_consistency: "Z3 checks that claims about the same metric across slides do not contradict — non-overlapping figures surface a minimal conflict set.",
+  required_structure: "The deck must contain the sections a finance audience expects — a thesis, a recommendation, and a Risks section.",
+  promise_payoff: "Every thesis and recommendation must be backed by supporting evidence — no promise left unpaid.",
+  orphan_slides: "Flags nodes wired to nothing — content that adds length without advancing the argument.",
+  slide_density: "Warns when a slide carries too much — a content slide should make one point, not be a wall of text (a warning, not a blocker).",
+};
 function gateStatusFor(name){
   const vs = gateState.violations.filter(v => v.constraint === name);
   if(!vs.length) return { icon:"✓", cls:"ok", msgs:[] };
@@ -489,6 +479,20 @@ function renderGate(){
     <span class="pill ok">${checks.length-fail} ✓</span>${fail?` <span class="pill hard">${fail} ✗</span>`:""}
     <div class="muted" style="margin-top:3px">click for details ›</div></div>`;
 }
+// turn an internal gate target id (c1_0, n3, "deck") into something a reader can recognise
+function targetLabel(id){
+  if(id === "deck") return "whole deck";
+  if(lastIR){
+    const c = (lastIR.claims||[]).find(x=>x.id===id);
+    if(c){
+      const who = [c.entity, c.period].filter(Boolean).join(" ");
+      return `${c.metric}${who?" · "+who:""} = ${Number(c.value).toLocaleString()}${c.unit?" "+c.unit:""}`;
+    }
+    const n = (lastIR.nodes||[]).find(x=>x.id===id);
+    if(n) return `${n.slide!=null?"slide "+n.slide+" · ":""}${n.kind}: ${(n.text||"").slice(0,60)}`;
+  }
+  return id;  // snapshot has no match (e.g. before the first IR arrives) -> show the raw id
+}
 function showGate(){
   const { phase, checks, violations, scope } = gateState;
   const rows = checks.map(name=>{
@@ -499,11 +503,12 @@ function showGate(){
     const examined = tgts.length
       ? `<details style="padding-left:18px"><summary class="muted" style="cursor:pointer">examined ${tgts.length}:</summary>
          <div class="muted" style="padding-left:14px;margin-top:3px">` +
-        tgts.map(t=>`<span style="color:${failed.has(t)?'var(--hard)':'var(--ok)'}">${esc(t)}</span>`).join(", ") + `</div></details>`
+        tgts.map(t=>`<div title="${esc(t)}" style="color:${failed.has(t)?'var(--hard)':'var(--ok)'}">${esc(targetLabel(t))}</div>`).join("") + `</div></details>`
       : `<div style="padding-left:18px" class="muted">no applicable items here</div>`;
     const msgs = s.msgs.length ? `<div style="padding-left:18px" class="muted">${s.msgs.map(m=>esc(m)).join("<br>")}</div>` : "";
     const ran = [...(checkPhases[name]||[])].join(", ") || phase;
-    return `<div style="margin-bottom:9px"><span class="pill ${s.cls}">${s.icon}</span> <b>${esc(name)}</b>
+    const info = CHECK_INFO[name] ? ` <span class="info" title="${CHECK_INFO[name]}">i</span>` : "";
+    return `<div style="margin-bottom:9px"><span class="pill ${s.cls}">${s.icon}</span> <b>${esc(name)}</b>${info}
       <span class="muted">· ran in: ${esc(ran)}</span>${examined}${msgs}</div>`;
   }).join("");
   openModal(`<h3>Formal gate · ${esc(phase)}</h3>
@@ -573,7 +578,7 @@ function onEvent(e){
   if(e.type==="run_started"){
     phaseState={}; runStatus="running"; research=[]; network=null; critiques=new Map(); lastIR=null;
     gateState={phase:"",checks:[],violations:[],scope:{}}; checkPhases={}; progressSeries=[]; judgeSeries=[];
-    researchByPhase={}; blueprint=null; narration=null; detailSlides={};
+    researchByPhase={}; narration=null;
     history=[]; following=true; viewIndex=0; $("seek").max=0; $("seek").value=0;
     $("scrub-label").textContent=""; $("changes").textContent="";
     $("graph").innerHTML=""; $("log").innerHTML=""; $("download").style.display="none"; $("alert-bar").style.display="none";
@@ -599,10 +604,6 @@ function onEvent(e){
     for(const c of (e.checks||[])) (checkPhases[c]=checkPhases[c]||new Set()).add(e.phase);
     renderGate(); updateCritiques(e.phase, e.findings); renderFeedback();
     recordProgress(e);
-    if(e.phase==="detail" && e.slide != null){  // truthful per-slide state from THIS checkpoint
-      const f = e.findings || [], c = s => f.filter(x => x.severity===s).length;
-      detailSlides[e.slide] = {attempts:(detailSlides[e.slide]?.attempts||0)+1, hard:c("hard"), warn:c("warn"), style:c("style")};
-    }
     if(progressOpen) showProgress();                       // live overall chart
     if(liveStep===e.phase) showStepProgress(e.phase);      // live per-step chart
   }
@@ -636,8 +637,7 @@ function onEvent(e){
     if(e.status==="completed") for(const p of PHASES) if(phaseState[p]!=="escalated") phaseState[p]="passed";
     runStatus = e.status; renderPhases();
   }
-  if(e.type==="blueprint"){ blueprint=e; if(liveStep==="structure") showStepProgress("structure"); }
-  if(e.type==="narration"){ narration=e; if(liveStep==="structure") showStepProgress("structure"); }
+  if(e.type==="narration"){ narration=e; if(liveStep==="compose") showStepProgress("compose"); }
   if(e.type==="polish"){ judgeSeries.push({score:e.judge||0, kept:e.kept, reason:e.reason||""});
     if(liveStep==="finalize") showStepProgress("finalize"); }
   if(e.type==="rendered"){ const a=$("download"); a.href="/deck/"+e.filename; a.style.display="inline-block"; }
@@ -665,7 +665,7 @@ $("live").onclick = ()=>{ following=true; viewIndex=history.length-1; $("seek").
 // clicking a panel's (i) opens an explanation of that panel
 const PANEL_INFO = {
   phases: `<h3>Phases</h3>
-    <p><b>What:</b> Progress through the agent's fixed pipeline — intake → structure → expand → detail → finalize.</p>
+    <p><b>What:</b> Progress through the agent's fixed pipeline — research → compose → enrich → verify → finalize.</p>
     <p><b>How:</b> A state machine advances only when a phase passes its checks; otherwise it repairs or escalates.</p>
     <p><b>Goal:</b> Make deck-building predictable and auditable — quality is enforced stage by stage, not in one shot.</p>`,
   timeline: `<h3>Event timeline</h3>
@@ -674,7 +674,7 @@ const PANEL_INFO = {
     <p><b>Goal:</b> Full transparency — see exactly what the agents did and when.</p>`,
   graph: `<h3>Argument graph</h3>
     <p><b>What:</b> The deck's logical skeleton — thesis, sections, points and recommendation, linked by "supports" edges.</p>
-    <p><b>How:</b> The planner drafts it from the brief + research; the reviser repairs structural gaps.</p>
+    <p><b>How:</b> The composer drafts the whole deck from the brief + research; the reviser repairs structural gaps at verify.</p>
     <p><b>Goal:</b> Ensure the deck is a coherent argument that builds to a recommendation, not a pile of slides. Scrub the timeline to watch it evolve; double-click a node for detail.</p>`,
   outline: `<h3>Slides &amp; structure</h3>
     <p><b>What:</b> A slide-by-slide outline — each slide's title, bullets and figures.</p>
@@ -690,7 +690,7 @@ const PANEL_INFO = {
     <p><b>Goal:</b> Push the deck from "not wrong" to "compelling". Cards keep their history and show how each was addressed.</p>`,
   ledger: `<h3>Claims ledger</h3>
     <p><b>What:</b> Every quantitative fact in the deck, with its value and source.</p>
-    <p><b>How:</b> Extracted from grounded material during the expand phase and verified by the gate.</p>
+    <p><b>How:</b> Composed with grounded source spans, enriched with research, and verified by the gate.</p>
     <p><b>Goal:</b> Ensure every number is real and traceable — no hallucinated figures, which is what sinks finance decks.</p>`,
   research: `<h3>Research sources</h3>
     <p><b>What:</b> The documents gathered from the web (and your data) that ground the deck's facts.</p>
@@ -699,32 +699,28 @@ const PANEL_INFO = {
 };
 // how each phase step is performed
 const PHASE_INFO = {
-  intake: `<h3>Intake</h3>
+  research: `<h3>Research</h3>
     <p>Seeds the deck with context. The agent turns your brief into a few web-search queries, runs them, and stores the results — with their sources — in the Source Index.</p>
-    <p>Nothing about the deck is built yet; this only gathers material so the structure that follows is informed rather than guessed. Its checkpoint is light, since there's no formal structure to verify.</p>`,
-  structure: `<h3>Structure</h3>
-    <p>Builds the deck's skeleton. The <b>planner</b> reads the brief plus the intake research and returns an argument graph as structured data: a thesis, the sections a finance deck expects (including Risks), supporting points, and a recommendation, connected by "supports" edges.</p>
-    <p>The checkpoint runs the structural checks (required sections present, thesis &amp; recommendation supported, nothing orphaned) plus an LLM critique of the argument; the reviser repairs issues until they clear or the fix budget is reached.</p>`,
-  expand: `<h3>Expand</h3>
-    <p>Fills in the facts. A <b>needs-research</b> step derives the specific questions the outline still needs answered and searches the web for them; then a <b>claims</b> step extracts grounded quantitative claims from all gathered material and attaches each to the relevant slide.</p>
-    <p>The checkpoint verifies those claims — arithmetic reconciles, every figure is grounded and faithful to its source, no cross-slide contradictions — alongside critique, repairing until clean.</p>`,
-  detail: `<h3>Detail</h3>
-    <p>Closes the deck one slide at a time. For each slide it runs a <b>full-gate</b> checkpoint, re-verifying the whole deck so a later fix can't silently break an earlier slide, while the critic reviews that slide for clarity and on-message content.</p>
-    <p>Figures shown on a slide are pulled from the verified ledger, never re-typed, so the rendered numbers match exactly what the gate checked.</p>`,
+    <p>Nothing is composed yet; this only gathers material so the deck that follows is composed from real context rather than guessed.</p>`,
+  compose: `<h3>Compose</h3>
+    <p>The heart of the deck. ONE call composes the WHOLE deck at once — titles, bullets and grounded figures together — so the narrative coheres by construction (the “ghost deck” of titles read top to bottom tells the story). The draft is then lowered into the argument graph.</p>
+    <p>No gate runs here yet — this is authoring; verification comes next. The critic gives the fresh draft a narrative review.</p>`,
+  enrich: `<h3>Enrich</h3>
+    <p>Adds more context. Reads the draft and searches the web for facts that would strengthen or better ground it, growing the Source Index — the “add more context” pass.</p>`,
+  verify: `<h3>Verify</h3>
+    <p>Now the deck is checked. The full formal gate runs over the whole deck — every figure grounded and faithful to its source, arithmetic reconciles, no contradictions, required sections present, nothing orphaned — and the reviser repairs what fails until clean (or it escalates).</p>`,
   finalize: `<h3>Finalize</h3>
-    <p>A whole-deck pass. The full formal gate runs once more, then the clean deck enters a judge-driven <b>polish</b> loop: the critic suggests improvements, the reviser applies them, and a quality judge scores the narrative — stopping when the score plateaus (diminishing returns).</p>
-    <p>The finished deck is then rendered to a PowerPoint file you can download.</p>`,
+    <p>The clean deck enters a judge-driven <b>polish</b> loop: the critic suggests improvements, the reviser applies them, and a quality judge scores the narrative — keeping only edits that raise the score, stopping at diminishing returns. Then it renders to a PowerPoint you can download.</p>`,
 };
 // what each timeline event means
 const EVENT_INFO = {
   run_started: "<h3>run started</h3><p>The run began — the agent starts building the deck from your brief and settings.</p>",
-  phase_start: "<h3>phase start</h3><p>A new phase began. The pipeline runs intake → structure → expand → detail → finalize.</p>",
+  phase_start: "<h3>phase start</h3><p>A new phase began. The pipeline runs research → compose → enrich → verify → finalize.</p>",
   research_start: "<h3>research start</h3><p>The agent planned a batch of web-search queries for this phase.</p>",
   research_query: "<h3>research query</h3><p>The agent is running one web search to gather facts.</p>",
   research: "<h3>research</h3><p>A query returned documents; they're stored in the Source Index (with provenance) for grounding claims.</p>",
-  blueprint: "<h3>blueprint</h3><p>The proposed deck architecture — the deck type and its section arc, derived from the brief — which the planner then builds the outline to follow. See it under the structure step's “progress”.</p>",
-  narration: "<h3>narration</h3><p>The final slide titles, rewritten as one coherent assertion sequence (the “ghost deck”) so they narrate the analysis. Set before any content is written; the writer fills each slide beneath its fixed title. See it under the structure step's “progress”.</p>",
-  delta: "<h3>delta</h3><p>A generation step changed the deck (e.g. drafted structure or extracted claims); the scoped gate re-checked it immediately.</p>",
+  narration: "<h3>narration</h3><p>The composed slide titles in order — the “ghost deck.” Read top to bottom they narrate the analysis. The compose step writes the whole deck (titles, bullets, grounded figures) in one pass, then locks the titles so verification can't drift them. See it under the compose step's “progress”.</p>",
+  delta: "<h3>delta</h3><p>A generation step changed the deck (e.g. composed the deck or repaired a violation); the gate re-checked it.</p>",
   checkpoint: "<h3>checkpoint</h3><p>A phase checkpoint ran the formal gate + critic. Hard violations become blockers routed to the reviser.</p>",
   fix: "<h3>fix</h3><p>The reviser attempted a repair to clear the checkpoint's blocking violations.</p>",
   patch: "<h3>patch</h3><p>The exact edit the reviser applied to the deck (set a value, rewrite text, add/drop an edge or node).</p>",
@@ -737,6 +733,8 @@ const EVENT_INFO = {
   error: "<h3>error</h3><p>The run stopped on an error (often a transient API issue — retry).</p>",
 };
 document.addEventListener("click", e => {
+  const i = e.target.closest && e.target.closest(".info");
+  if(i){ e.stopPropagation(); showInfo(i); return; }   // (i) tooltips outside the settings modal (e.g. the gate modal)
   const p = e.target.closest && e.target.closest(".pinfo");
   if(!p) return;
   e.stopPropagation();
@@ -803,9 +801,8 @@ $("run").onclick = async () => {
         seed_queries:Number($("seedq").value), needs_queries:Number($("needsq").value),
         searches_per_query:Number($("spq").value), critic_new_per_pass:Number($("critic_new").value),
         max_fix:Number($("max_fix").value), auto_continue:$("auto_continue").checked,
-        research_model:$("m_research").value, planner_model:$("m_planner").value,
-        claims_model:$("m_claims").value, writer_model:$("m_writer").value, critic_model:$("m_critic").value,
-        reviser_model:$("m_reviser").value, judge_model:$("m_judge").value,
+        research_model:$("m_research").value, compose_model:$("m_compose").value,
+        critic_model:$("m_critic").value, reviser_model:$("m_reviser").value, judge_model:$("m_judge").value,
         title:"Investment Memo" }) });
   } finally { setTimeout(()=>$("run").disabled=false, 1500); }
 };
