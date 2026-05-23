@@ -4,8 +4,12 @@
 __pycache__/
 *.pyc
 *.pptx
+*.pdf
 .pytest_cache/
 *.egg-info/
-runs/
-*.jsonl
 node_modules/
+
+# run outputs (event logs + rendered decks): keep the folder, ignore its contents
+runs/*
+!runs/.gitkeep
+*.jsonl
