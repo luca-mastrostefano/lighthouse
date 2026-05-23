@@ -63,6 +63,19 @@ def test_incremental_gate_catches_contradiction_then_checkpoint_fixes_it():
     assert hard_count(run_all(res.ir)) == 0
 
 
+def test_detail_checkpoint_scopes_gate_to_its_own_slide():
+    # a faithfulness failure on slide 3 must not block the (clean) slide 1 and 2 checkpoints
+    deck = build_gold_deck()
+    deck.claim("rev_fy24").value = 999_999_999  # breaks source_faithfulness on slide 3 only
+    detail = Phase(name="detail", steps=[lambda ir: ir] * 5, constraints=None,
+                   checkpoint_per_step=True)
+    res = Orchestrator([detail], reviser=NOOP_REVISER, max_fix_iterations=1).run(deck)
+
+    assert res.status == "escalated"
+    # slides 1 & 2 pass untouched; only slide 3 (which owns the bad claim) escalates
+    assert [p.status for p in res.phase_results] == ["passed", "passed", "escalated"]
+
+
 def test_escalates_when_repair_does_not_converge():
     steps = gold_steps()
     steps["structure"] = [s for s in steps["structure"] if s.__name__ != "add_risks"]

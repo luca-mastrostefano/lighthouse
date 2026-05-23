@@ -48,6 +48,18 @@ def _vio(v: Violation) -> dict:
             "message": v.message, "suggested_fix": v.suggested_fix}
 
 
+def _location_slide(ir: DeckIR, location: str) -> int | None:
+    """Best-effort slide for a violation's location -- a node id, or a claim id attached to a
+    node. Composite/deck-level locations return None (not tied to a single slide)."""
+    for n in ir.nodes:
+        if n.id == location:
+            return n.slide
+    for n in ir.nodes:
+        if location in n.claim_ids:
+            return n.slide
+    return None
+
+
 @dataclass
 class Phase:
     name: str
@@ -156,6 +168,10 @@ class Orchestrator:
         budget, i = self.max_fix_iterations, 0
         while True:
             gate = run_all(ir, phase.constraints)
+            if focus_slide is not None:  # detail: a per-slide checkpoint blocks only on its own
+                gate = [v for v in gate if _location_slide(ir, v.location) == focus_slide]
+                # slide's issues; other slides' (and deck-level) violations are handled at their
+                # own slide's checkpoint or by the whole-deck finalize gate.
             if not self.critic:
                 findings = []
             elif focus_slide is not None:  # detail phase: scope critique to the current slide

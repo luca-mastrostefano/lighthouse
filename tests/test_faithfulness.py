@@ -21,6 +21,12 @@ def test_unit_word_and_energy_scales():
     assert -0.2 in _magnitudes("Battery prices fell 20% in 2024")    # sign-agnostic %
 
 
+def test_word_fractions_and_range_midpoints():
+    assert any(abs(x - 2 / 3) < 1e-3 for x in _magnitudes("almost two-thirds of cars sold"))
+    assert -0.15 in _magnitudes("prices dropped 10-20% in 2024")   # midpoint of the range
+    assert 0.15 in _magnitudes("up 10 to 20% over the year")       # "to" form
+
+
 def test_ratio_phrases():
     assert any(abs(x - 1 / 9) < 1e-6 for x in _magnitudes("~1 in 9 cars"))
     assert 0.25 in _magnitudes("Europe ~1 in 4 cars electric by 2030")

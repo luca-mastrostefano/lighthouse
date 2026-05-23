@@ -24,11 +24,17 @@ _SCALES = {
     "k": 1e3, "m": 1e6, "mn": 1e6, "b": 1e9, "bn": 1e9,
     "kwh": 1e3, "mwh": 1e6, "gwh": 1e9, "twh": 1e12,
 }
+# common spelled-out fractions: a claim stored as 0.667 should match "two-thirds" in prose
+_FRACTIONS = {
+    "half": 0.5, "third": 1 / 3, "two-thirds": 2 / 3, "two thirds": 2 / 3, "third": 1 / 3,
+    "quarter": 0.25, "three-quarters": 0.75, "three quarters": 0.75,
+    "fifth": 0.2, "two-fifths": 0.4, "three-fifths": 0.6, "four-fifths": 0.8,
+}
 # (?![a-z]) stops a scale letter from matching inside a word ("b" of "by"); longer words
 # come first in the alternation so they win over the single-letter suffixes.
 _NUMBER = re.compile(
-    r"(-?\d[\d,]*(?:\.\d+)?)\s*"
-    r"(trillion|billion|million|thousand|twh|gwh|mwh|kwh|bn|mn|[kmb]|%)?(?![a-z])",
+    r"(-?\d[\d,]*(?:\.\d+)?)"
+    r"(?:\s*(trillion|billion|million|thousand|twh|gwh|mwh|kwh|bn|mn|[kmb]|%)(?![a-z]))?",
     re.IGNORECASE,
 )
 
@@ -53,6 +59,14 @@ def _magnitudes(span: str) -> list[float]:
     for a, b in re.findall(r"(\d+)\s+in\s+(\d+)", span):  # "1 in 9" -> 0.111
         if float(b):
             out.append(float(a) / float(b))
+    # "10-20%" / "10 to 20%": a midpoint figure (15%) is a faithful summary of the range
+    for a, b in re.findall(r"(\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?)\s*%", span):
+        mid = (float(a) + float(b)) / 2
+        out += [mid, -mid, mid / 100, -mid / 100]
+    low = span.lower()
+    for phrase, val in _FRACTIONS.items():  # spelled-out fractions ("two-thirds" -> 0.667)
+        if phrase in low:
+            out += [val, val * 100]
     return out
 
 
